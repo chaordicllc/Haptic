@@ -22,6 +22,19 @@
 - Never commit directly; use PRs with approval.
 - Changes to `AGENTS.md` must be reviewed and approved by the team.
 
+## Model Licensing Policy
+
+**Only open-weight models with favorable licenses may be used.** All contributors must:
+
+1. Use open-weight models with permissive licenses (Apache 2.0, MIT, GPL with exception, etc.)
+2. Document which models were used in the PR description
+3. Confirm all models are open-weight and have favorable licenses
+4. Prefer models from Hugging Face Hub with verified licenses
+
+**PRs without model documentation will not be accepted.** I am primarily using Qwen models (e.g., Qwen3, Qwen2.5) for local inference via Ollama.
+
+Rejected: Proprietary weights, non-commercial use restrictions, CC-NC licenses.
+
 ## Where things are
 
 - Agent instructions: `AGENTS.md`

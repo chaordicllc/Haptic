@@ -1,0 +1,298 @@
+type = "tickets"
+version = "1.0"
+
+[tickets.epic-core-agent-infrastructure]
+  id = 1
+  slug = "epic-core-agent-infrastructure"
+  title = "Core Agent Infrastructure"
+  type = "epic"
+  order = 1
+  file = "epic-core-agent-infrastructure.md"
+  epic_id = 1
+
+[[tickets.epic-core-agent-infrastructure.stories]]
+  id = 1
+  title = "Agent Supervisor State Machine"
+  type = "story"
+  order = 1
+  file = "E01-S01-agent-supervisor-state-machine.md"
+
+[[tickets.epic-core-agent-infrastructure.stories]]
+  id = 2
+  title = "Execution Mode Configuration"
+  type = "story"
+  order = 2
+  file = "E01-S02-execution-mode-configuration.md"
+
+[[tickets.epic-core-agent-infrastructure.stories]]
+  id = 3
+  title = "Sandbox Management Integration"
+  type = "story"
+  order = 3
+  file = "E01-S03-sandbox-management-integration.md"
+
+[[tickets.epic-core-agent-infrastructure.stories]]
+  id = 4
+  title = "Visual State Exposure"
+  type = "story"
+  order = 4
+  file = "E01-S04-visual-state-exposure.md"
+
+[[tickets.epic-core-agent-infrastructure.stories]]
+  id = 5
+  title = "Boundary Enforcement"
+  type = "story"
+  order = 5
+  file = "E01-S05-boundary-enforcement.md"
+
+[tickets.epic-sandbox-system]
+  id = 2
+  slug = "epic-sandbox-system"
+  title = "Sandbox System"
+  type = "epic"
+  order = 2
+  file = "epic-sandbox-system.md"
+  epic_id = 2
+
+[[tickets.epic-sandbox-system.stories]]
+  id = 6
+  title = "Git Worktree Sandbox Management"
+  type = "story"
+  order = 1
+  file = "E02-S01-git-worktree-sandbox-management.md"
+
+[[tickets.epic-sandbox-system.stories]]
+  id = 7
+  title = "Sandbox Configuration and Rules"
+  type = "story"
+  order = 2
+  file = "E02-S02-sandbox-configuration-and-rules.md"
+
+[[tickets.epic-sandbox-system.stories]]
+  id = 8
+  title = "PR Rule Application at Commit"
+  type = "story"
+  order = 3
+  file = "E02-S03-pr-rule-application-at-commit.md"
+
+[[tickets.epic-sandbox-system.stories]]
+  id = 9
+  title = "Lock Management with Exponential Backoff"
+  type = "story"
+  order = 4
+  file = "E02-S04-lock-management-with-exponential-backoff.md"
+
+[[tickets.epic-sandbox-system.stories]]
+  id = 10
+  title = "Babysit Timeout and Failure Handling"
+  type = "story"
+  order = 5
+  file = "E02-S05-babysit-timeout-and-failure-handling.md"
+
+[tickets.epic-inference-gateway]
+  id = 3
+  slug = "epic-inference-gateway"
+  title = "Inference Gateway"
+  type = "epic"
+  order = 3
+  file = "epic-inference-gateway.md"
+  epic_id = 3
+
+[[tickets.epic-inference-gateway.stories]]
+  id = 11
+  title = "Ollama Integration and Health Check"
+  type = "story"
+  order = 1
+  file = "E03-S01-ollama-integration-and-health-check.md"
+
+[[tickets.epic-inference-gateway.stories]]
+  id = 12
+  title = "Token Streaming with Low Latency"
+  type = "story"
+  order = 2
+  file = "E03-S02-token-streaming-with-low-latency.md"
+
+[[tickets.epic-inference-gateway.stories]]
+  id = 13
+  title = "Confidence Scoring and Response Routing"
+  type = "story"
+  order = 3
+  file = "E03-S03-confidence-scoring-and-response-routing.md"
+
+[[tickets.epic-inference-gateway.stories]]
+  id = 14
+  title = "Complete Fallback Chain"
+  type = "story"
+  order = 4
+  file = "E03-S04-complete-fallback-chain.md"
+
+[tickets.epic-memory-subsystem]
+  id = 4
+  slug = "epic-memory-subsystem"
+  title = "Memory Subsystem"
+  type = "epic"
+  order = 4
+  file = "epic-memory-subsystem.md"
+  epic_id = 4
+
+[[tickets.epic-memory-subsystem.stories]]
+  id = 15
+  title = "Decision Tree Storage and Retrieval"
+  type = "story"
+  order = 1
+  file = "E04-S01-decision-tree-storage-and-retrieval.md"
+
+[[tickets.epic-memory-subsystem.stories]]
+  id = 16
+  title = "Decision Tree Visualization Endpoint"
+  type = "story"
+  order = 2
+  file = "E04-S02-decision-tree-visualization-endpoint.md"
+
+[[tickets.epic-memory-subsystem.stories]]
+  id = 17
+  title = "Configurable Throttling Modes"
+  type = "story"
+  order = 3
+  file = "E04-S03-configurable-throttling-modes.md"
+
+[[tickets.epic-memory-subsystem.stories]]
+  id = 18
+  title = "State Persistence and Reconnection"
+  type = "story"
+  order = 4
+  file = "E04-S04-state-persistence-and-reconnection.md"
+
+[tickets.epic-tool-system]
+  id = 5
+  slug = "epic-tool-system"
+  title = "Tool System"
+  type = "epic"
+  order = 5
+  file = "epic-tool-system.md"
+  epic_id = 5
+
+[[tickets.epic-tool-system.stories]]
+  id = 19
+  title = "Tool Registry and Discovery"
+  type = "story"
+  order = 1
+  file = "E05-S01-tool-registry-and-discovery.md"
+
+[[tickets.epic-tool-system.stories]]
+  id = 20
+  title = "Parallel Execution with Task.Supervisor"
+  type = "story"
+  order = 2
+  file = "E05-S02-parallel-execution-with-task-supervisor.md"
+
+[[tickets.epic-tool-system.stories]]
+  id = 21
+  title = "Retry Logic with Exponential Backoff"
+  type = "story"
+  order = 3
+  file = "E05-S03-retry-logic-with-exponential-backoff.md"
+
+[[tickets.epic-tool-system.stories]]
+  id = 22
+  title = "Rate Limiting and Configuration"
+  type = "story"
+  order = 4
+  file = "E05-S04-rate-limiting-and-configuration.md"
+
+[tickets.epic-security-module]
+  id = 6
+  slug = "epic-security-module"
+  title = "Security Module"
+  type = "epic"
+  order = 6
+  file = "epic-security-module.md"
+  epic_id = 6
+
+[[tickets.epic-security-module.stories]]
+  id = 23
+  title = "Input Sanitization Implementation"
+  type = "story"
+  order = 1
+  file = "E06-S01-input-sanitization-implementation.md"
+
+[[tickets.epic-security-module.stories]]
+  id = 24
+  title = "Command Injection Prevention"
+  type = "story"
+  order = 2
+  file = "E06-S02-command-injection-prevention.md"
+
+[[tickets.epic-security-module.stories]]
+  id = 25
+  title = "Audit Trail Implementation"
+  type = "story"
+  order = 3
+  file = "E06-S03-audit-trail-implementation.md"
+
+[[tickets.epic-security-module.stories]]
+  id = 26
+  title = "Sandbox Boundary Enforcement"
+  type = "story"
+  order = 4
+  file = "E06-S04-sandbox-boundary-enforcement.md"
+
+[tickets.epic-telemetry-hooks]
+  id = 7
+  slug = "epic-telemetry-hooks"
+  title = "Telemetry Hooks"
+  type = "epic"
+  order = 7
+  file = "epic-telemetry-hooks.md"
+  epic_id = 7
+
+[[tickets.epic-telemetry-hooks.stories]]
+  id = 27
+  title = "Metrics Collection via Telemetry"
+  type = "story"
+  order = 1
+  file = "E07-S01-metrics-collection-via-telemetry.md"
+
+[[tickets.epic-telemetry-hooks.stories]]
+  id = 28
+  title = "Trace Logging Implementation"
+  type = "story"
+  order = 2
+  file = "E07-S02-trace-logging-implementation.md"
+
+[[tickets.epic-telemetry-hooks.stories]]
+  id = 29
+  title = "Structured Logging with Context"
+  type = "story"
+  order = 3
+  file = "E07-S03-structured-logging-with-context.md"
+
+[tickets.epic-cli-configuration]
+  id = 8
+  slug = "epic-cli-configuration"
+  title = "CLI Configuration"
+  type = "epic"
+  order = 8
+  file = "epic-cli-configuration.md"
+  epic_id = 8
+
+[[tickets.epic-cli-configuration.stories]]
+  id = 30
+  title = "Execution Mode and Sandbox Rule Configuration"
+  type = "story"
+  order = 1
+  file = "E08-S01-execution-mode-and-sandbox-rule-configuration.md"
+
+[[tickets.epic-cli-configuration.stories]]
+  id = 31
+  title = "Configuration Validation and Persistence"
+  type = "story"
+  order = 2
+  file = "E08-S02-configuration-validation-and-persistence.md"
+
+[[tickets.epic-cli-configuration.stories]]
+  id = 32
+  title = "Tool Registration Interface"
+  type = "story"
+  order = 3
+  file = "E08-S03-tool-registration-interface.md"
