@@ -19,7 +19,14 @@ defmodule Haptic.MixProject do
         "coveralls.detail": :test,
         "coveralls.post": :test,
         "coveralls.html": :test
-      ]
+      ],
+      aliases: aliases()
+    ]
+  end
+
+  defp aliases do
+    [
+      "haptic.config.mode": "haptic.config.mode"
     ]
   end
 

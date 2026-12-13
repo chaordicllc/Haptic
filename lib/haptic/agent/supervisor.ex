@@ -43,7 +43,7 @@ defmodule Haptic.Agent.Supervisor do
 
   ## Options
 
-    - `:mode` - Initial execution mode (required, must be one of :babysit, :delegate, :autonomous)
+    - `:mode` - Initial execution mode (required if not in config, must be one of :babysit, :delegate, :autonomous)
 
   ## Examples
 
@@ -55,8 +55,18 @@ defmodule Haptic.Agent.Supervisor do
 
   """
   @spec start_link(map()) :: {:ok, pid()} | {:error, Haptic.Error.t()}
-  def start_link(config) do
-    mode = validate_mode(config[:mode])
+  def start_link(config \\ %{}) do
+    mode =
+      case config[:mode] do
+        nil ->
+          case Haptic.Config.get(:default_mode) do
+            nil -> validate_mode(nil)
+            m -> validate_mode(m)
+          end
+
+        m ->
+          validate_mode(m)
+      end
 
     case mode do
       {:ok, valid_mode} ->
