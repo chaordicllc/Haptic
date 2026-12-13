@@ -54,7 +54,7 @@ defmodule Haptic.Agent.Supervisor do
       {:error, {:invalid_mode, _}} = Haptic.Agent.Supervisor.start_link(%{mode: :invalid})
 
   """
-  @spec start_link(map()) :: {:ok, pid()} | {:error, {:invalid_mode, any()}}
+  @spec start_link(map()) :: {:ok, pid()} | {:error, Haptic.Error.t()}
   def start_link(config) do
     mode = validate_mode(config[:mode])
 
@@ -62,8 +62,8 @@ defmodule Haptic.Agent.Supervisor do
       {:ok, valid_mode} ->
         GenServer.start_link(__MODULE__, %{mode: valid_mode})
 
-      {:error, reason} ->
-        {:error, {:invalid_mode, reason}}
+      {:error, _reason} ->
+        {:error, Haptic.Error.new(:invalid_config, "Invalid execution mode", %{mode: config[:mode]})}
     end
   end
 
@@ -126,6 +126,7 @@ defmodule Haptic.Agent.Supervisor do
   # Server callbacks
 
   @impl true
+  @spec init(map()) :: {:ok, State.t()} | {:error, Haptic.Error.t()}
   def init(initial_state) do
     mode = validate_mode(initial_state[:mode])
 
@@ -134,8 +135,8 @@ defmodule Haptic.Agent.Supervisor do
         state = State.new(valid_mode)
         {:ok, state}
 
-      {:error, reason} ->
-        {:error, {:invalid_mode, reason}}
+      {:error, _reason} ->
+        {:error, Haptic.Error.new(:invalid_config, "Invalid execution mode", %{mode: initial_state[:mode]})}
     end
   end
 
@@ -152,7 +153,8 @@ defmodule Haptic.Agent.Supervisor do
         {:reply, :ok, new_state}
 
       {:error, _reason} ->
-        {:reply, {:error, :invalid_mode}, state}
+        error = Haptic.Error.new(:invalid_mode, "Invalid execution mode", %{mode: new_mode})
+        {:reply, {:error, error}, state}
     end
   end
 

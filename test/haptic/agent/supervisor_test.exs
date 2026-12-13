@@ -37,17 +37,23 @@ defmodule Haptic.Agent.SupervisorTest do
     end
 
     test "fails fast with invalid mode" do
-      {:error, {:invalid_mode, _}} = Supervisor.start_link(%{mode: :invalid})
+      {:error, error} = Supervisor.start_link(%{mode: :invalid})
+      assert error.type == :invalid_config
+      assert error.message == "Invalid execution mode"
     end
 
     test "fails fast with missing mode" do
-      {:error, {:invalid_mode, _}} = Supervisor.start_link(%{})
+      {:error, error} = Supervisor.start_link(%{})
+      assert error.type == :invalid_config
+      assert error.message == "Invalid execution mode"
     end
   end
 
   describe "init/1" do
     test "returns error with invalid mode" do
-      assert {:error, {:invalid_mode, :invalid_mode}} == Supervisor.init(%{mode: :invalid})
+      {:error, error} = Supervisor.init(%{mode: :invalid})
+      assert error.type == :invalid_config
+      assert error.message == "Invalid execution mode"
     end
   end
 
@@ -88,7 +94,8 @@ defmodule Haptic.Agent.SupervisorTest do
     test "rejects invalid mode" do
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
 
-      assert {:error, :invalid_mode} == Supervisor.update_mode(pid, :invalid)
+      result = Supervisor.update_mode(pid, :invalid)
+      assert result == {:error, %Haptic.Error{type: :invalid_mode, message: "Invalid execution mode", metadata: %{mode: :invalid}}}
       state = Supervisor.get_state(pid)
       assert state.mode == :delegate
       

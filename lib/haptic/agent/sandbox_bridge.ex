@@ -4,6 +4,12 @@ defmodule Haptic.Agent.SandboxBridge do
 
   This module handles reporting sandbox violations to the sandbox manager
   and requesting human review when boundaries are breached.
+
+  ## Current Implementation Status
+
+  - `report_violation/1` - Fully implemented
+  - `check_operation/2` - Placeholder - actual rules defined in sandbox manager (E02-S03)
+
   """
 
   @doc """
@@ -37,6 +43,8 @@ defmodule Haptic.Agent.SandboxBridge do
 
   Returns `:ok` if the operation is allowed, or `{:error, reason}` if it violates sandbox rules.
 
+  NOTE: This is a placeholder implementation. Actual rules are defined in the sandbox manager.
+
   ## Examples
 
       iex> Haptic.Agent.SandboxBridge.check_operation(:read, %{file: "README.md"})
@@ -48,6 +56,7 @@ defmodule Haptic.Agent.SandboxBridge do
   """
   @spec check_operation(atom(), map()) :: :ok | {:error, atom()}
   def check_operation(operation, _context) do
+    # TODO: Replace with actual sandbox manager rule evaluation
     # Placeholder implementation - actual rules would be defined in sandbox manager
     case operation do
       :read -> :ok

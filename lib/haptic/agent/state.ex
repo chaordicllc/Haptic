@@ -4,9 +4,18 @@ defmodule Haptic.Agent.State do
 
   The state struct contains:
   - `mode` - Current execution mode (:babysit, :delegate, :autonomous)
-  - `agent_status` - Current agent status (:idle, :running, :pending_approval, etc.)
+  - `agent_status` - Current agent status (:idle, :running, :pending_approval)
   - `goals` - List of goals the agent is working on
   - `decision_tree` - List of decisions, actions, and outcomes
+
+  ## Agent Status Values
+
+  The `agent_status` field tracks the agent's current state:
+
+    - `:idle` - Agent is waiting for work
+    - `:running` - Agent is actively processing a task
+    - `:pending_approval` - Agent requires human approval before proceeding
+
   """
 
   @type goal :: %{id: String.t(), description: String.t(), status: atom()}
@@ -145,7 +154,7 @@ defmodule Haptic.Agent.State do
       %{mode: :delegate, agent_status: :idle, goals: [], decision_tree: []}
 
   """
-  @spec to_map(t()) :: %{mode: Haptic.Agent.Modes.mode(), agent_status: atom(), goals: list(), decision_tree: list()}
+  @spec to_map(t()) :: %{mode: Haptic.Agent.Modes.mode(), agent_status: atom(), goals: [goal()], decision_tree: [decision_node()]}
   def to_map(state) do
     %{
       mode: state.mode,
