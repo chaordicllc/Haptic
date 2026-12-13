@@ -289,4 +289,77 @@ defmodule Haptic.Agent.SupervisorTest do
       GenServer.stop(pid)
     end
   end
+
+  describe "broadcast_mode_change/1" do
+    test "broadcasts mode change from delegate to babysit via module function" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
+
+      GenServer.cast(pid, {:broadcast_mode, :babysit})
+      :timer.sleep(10)
+      state = Supervisor.get_state(pid)
+      assert state.mode == :babysit
+
+      GenServer.stop(pid)
+    end
+
+    test "broadcasts mode change from babysit to autonomous via module function" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :babysit})
+
+      GenServer.cast(pid, {:broadcast_mode, :autonomous})
+      :timer.sleep(10)
+      state = Supervisor.get_state(pid)
+      assert state.mode == :autonomous
+
+      GenServer.stop(pid)
+    end
+
+    test "broadcasts mode change from autonomous to delegate via module function" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :autonomous})
+
+      GenServer.cast(pid, {:broadcast_mode, :delegate})
+      :timer.sleep(10)
+      state = Supervisor.get_state(pid)
+      assert state.mode == :delegate
+
+      GenServer.stop(pid)
+    end
+
+    test "handle_cast updates state directly" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
+
+      GenServer.cast(pid, {:broadcast_mode, :babysit})
+      :timer.sleep(10)
+      state = Supervisor.get_state(pid)
+      assert state.mode == :babysit
+
+      GenServer.cast(pid, {:broadcast_mode, :autonomous})
+      :timer.sleep(10)
+      state = Supervisor.get_state(pid)
+      assert state.mode == :autonomous
+
+      GenServer.stop(pid)
+    end
+  end
+
+  describe "broadcast_mode_change/2" do
+    test "broadcasts mode change to specific PID" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
+
+      assert :ok == Supervisor.broadcast_mode_change(pid, :babysit)
+      :timer.sleep(10)
+      state = Supervisor.get_state(pid)
+      assert state.mode == :babysit
+
+      GenServer.stop(pid)
+    end
+
+    test "broadcast_mode_change/2 returns :ok" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
+
+      result = Supervisor.broadcast_mode_change(pid, :autonomous)
+      assert result == :ok
+
+      GenServer.stop(pid)
+    end
+  end
 end

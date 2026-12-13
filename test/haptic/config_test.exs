@@ -80,4 +80,29 @@ defmodule Haptic.ConfigTest do
       assert :ok = result
     end
   end
+
+  describe "broadcast_mode_change/1" do
+    setup do
+      {:ok, _pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate})
+      on_exit(fn -> :ok end)
+    end
+
+    test "validates mode is valid" do
+      assert :ok = Haptic.Config.broadcast_mode_change(:delegate)
+      assert :ok = Haptic.Config.broadcast_mode_change(:babysit)
+      assert :ok = Haptic.Config.broadcast_mode_change(:autonomous)
+    end
+
+    test "calls Haptic.Agent.Supervisor.broadcast_mode_change(mode)" do
+      {:ok, pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate})
+      :ok = Haptic.Agent.Supervisor.broadcast_mode_change(pid, :babysit)
+      :timer.sleep(10)
+      state = Haptic.Agent.Supervisor.get_state(pid)
+      assert state.mode == :babysit
+    end
+
+    test "returns :ok" do
+      assert :ok = Haptic.Config.broadcast_mode_change(:delegate)
+    end
+  end
 end

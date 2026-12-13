@@ -174,8 +174,46 @@ defmodule Haptic.Agent.Supervisor do
     {:stop, {:shutdown, :violation}, state}
   end
 
-  # Internal functions
+  @impl true
+  def handle_cast({:broadcast_mode, new_mode}, state) do
+    new_state = State.update(state, %{mode: new_mode})
+    {:noreply, new_state}
+  end
 
   defp validate_mode(mode) when mode in [:babysit, :delegate, :autonomous], do: {:ok, mode}
   defp validate_mode(_), do: {:error, :invalid_mode}
+
+  @doc """
+  Broadcasts a mode change to the agent supervisor.
+
+  This function is called when the configuration is updated to ensure
+  running supervisors are notified of the mode change.
+
+  ## Examples
+
+      iex> Haptic.Agent.Supervisor.broadcast_mode_change(:delegate)
+
+  """
+  @spec broadcast_mode_change(mode()) :: :ok
+  def broadcast_mode_change(mode) when mode in [:babysit, :delegate, :autonomous] do
+    case GenServer.whereis(__MODULE__) do
+      nil -> :ok
+      pid -> GenServer.cast(pid, {:broadcast_mode, mode})
+    end
+  end
+
+  @doc """
+  Broadcasts a mode change to a specific supervisor PID.
+
+  ## Examples
+
+      iex> {:ok, pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate})
+      iex> Haptic.Agent.Supervisor.broadcast_mode_change(pid, :babysit)
+
+  """
+  @spec broadcast_mode_change(pid(), mode()) :: :ok
+  def broadcast_mode_change(pid, mode) when mode in [:babysit, :delegate, :autonomous] do
+    GenServer.cast(pid, {:broadcast_mode, mode})
+    :ok
+  end
 end

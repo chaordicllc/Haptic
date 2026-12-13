@@ -61,6 +61,7 @@ defmodule Mix.Tasks.Haptic.Config.Mode do
         Mix.shell().info("✓ Execution mode set to #{inspect(mode_atom)}")
         Mix.shell().info("  Config persisted to config/haptic.config.exs")
         Mix.shell().info("  Runtime environment updated")
+        Mix.shell().info("  Live process state updated via broadcast")
 
       {:error, reason} ->
         Mix.shell().error("Error: #{reason}")

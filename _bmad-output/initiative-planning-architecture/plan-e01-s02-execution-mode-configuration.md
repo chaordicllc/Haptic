@@ -4,7 +4,7 @@ type: feature
 ticket: '2'
 created: '2026-12-13'
 status: built
-baseline_revision: 'e012e3b'
+baseline_revision: '2879d90'
 route: full
 route_source: auto
 review: quick

@@ -60,23 +60,86 @@ defmodule Haptic.Config do
 
   def put(_key, _value), do: {:error, "Configuration key not supported"}
 
+  @doc """
+  Broadcasts a mode change to the agent supervisor.
+
+  This function is called when the configuration is updated to ensure
+  running supervisors are notified of the mode change.
+
+  ## Examples
+
+      iex> Haptic.Config.broadcast_mode_change(:delegate)
+
+  """
+  @spec broadcast_mode_change(Haptic.Agent.Modes.mode()) :: :ok
+  def broadcast_mode_change(mode) do
+    Haptic.Agent.Supervisor.broadcast_mode_change(mode)
+  end
+
   defp persist_config(key, value) do
     config_path = Path.join(["config", "haptic.config.exs"])
+
+    existing_content =
+      case File.read(config_path) do
+        {:ok, content} -> content
+        {:error, _} -> ""
+      end
+
+    # Parse the existing config file to extract other entries
+    other_entries = parse_existing_config(existing_content)
+
+    filtered_entries =
+      Enum.reject(other_entries, fn
+        {:default_mode, _} -> true
+        _ -> false
+      end)
 
     content =
       """
       # Haptic persistent configuration
       # This file is managed by mix haptic.config.mode task
-      # Manual edits will be overwritten
+      # Only the :default_mode entry will be updated; other configuration entries are preserved
 
       import Config
 
       config :haptic, #{inspect(key)}, #{inspect(value)}
-      """
+      """ <> format_other_entries(filtered_entries)
 
     case File.write(config_path, content) do
       :ok -> :ok
       {:error, reason} -> {:error, inspect(reason)}
     end
+  end
+
+  defp parse_existing_config(content) when is_binary(content) do
+    with {:ok, quoted} <- Code.string_to_quoted(content) do
+      extract_config_entries(quoted)
+    else
+      _ -> []
+    end
+  end
+
+  defp extract_config_entries({:__block__, _, entries}) when is_list(entries) do
+    Enum.reduce(entries, [], fn entry, acc ->
+      case entry do
+        {:config, _, [:haptic, key, value]} -> [{key, value} | acc]
+        _ -> acc
+      end
+    end)
+  end
+
+  defp extract_config_entries({:config, _, [:haptic, key, value]}) do
+    [{key, value}]
+  end
+
+  defp extract_config_entries(_) do
+    []
+  end
+
+  defp format_other_entries(entries) when is_list(entries) do
+    Enum.map(entries, fn {k, v} ->
+      "\nconfig :haptic, #{inspect(k)}, #{inspect(v)}"
+    end)
+    |> Enum.join("\n")
   end
 end

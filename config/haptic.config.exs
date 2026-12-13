@@ -1,7 +1,9 @@
 # Haptic persistent configuration
 # This file is managed by mix haptic.config.mode task
-# Manual edits will be overwritten
+# Only the :default_mode entry will be updated; other configuration entries are preserved
 
 import Config
 
-config :haptic, :default_mode, :babysit
+config :haptic, :default_mode, :delegate
+
+config :haptic, :custom_key, "custom_value"
