@@ -3,7 +3,7 @@ title: 'E01-S02: Execution Mode Configuration'
 type: feature
 ticket: '2'
 created: '2026-12-13'
-status: built
+status: done
 baseline_revision: '2879d90'
 route: full
 route_source: auto

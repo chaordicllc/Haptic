@@ -3,7 +3,7 @@ title: 'E01-S01: Agent Supervisor State Machine'
 type: feature
 ticket: '1'
 created: '2026-12-13'
-status: in-progress
+status: done
 baseline_revision: 'main@HEAD'
 route: full
 route_source: auto

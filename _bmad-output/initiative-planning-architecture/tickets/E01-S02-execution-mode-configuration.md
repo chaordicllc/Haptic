@@ -9,6 +9,7 @@ invariants: ["INV-1"]
 after: [1]
 hitl: false
 risk: low
+status: done
 ---
 
 # E01-S02: Execution Mode Configuration

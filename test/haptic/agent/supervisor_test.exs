@@ -361,5 +361,447 @@ defmodule Haptic.Agent.SupervisorTest do
 
       GenServer.stop(pid)
     end
+
+    test "broadcast_mode_change/1 when supervisor is not running (nil pid)" do
+      Process.whereis(Haptic.Agent.Supervisor)
+      :global.unregister_name(:haptic_agent_supervisor)
+      assert :ok == Supervisor.broadcast_mode_change(:delegate)
+    end
+
+    test "broadcast_mode_change/2 actually updates the state" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
+
+      Supervisor.broadcast_mode_change(pid, :babysit)
+      :timer.sleep(10)
+      state = Supervisor.get_state(pid)
+      assert state.mode == :babysit
+
+      Supervisor.broadcast_mode_change(pid, :autonomous)
+      :timer.sleep(10)
+      state = Supervisor.get_state(pid)
+      assert state.mode == :autonomous
+
+      Supervisor.broadcast_mode_change(pid, :delegate)
+      :timer.sleep(10)
+      state = Supervisor.get_state(pid)
+      assert state.mode == :delegate
+
+      GenServer.stop(pid)
+    end
+  end
+
+  describe "start_link/1 with sandbox_path option" do
+    test "starts with custom sandbox_path" do
+      temp_dir = System.tmp_dir() <> "/haptic-test-#{:erlang.unique_integer([:positive])}"
+      File.mkdir_p!(temp_dir)
+      
+      on_exit(fn -> 
+        if File.exists?(temp_dir), do: File.rm_rf!(temp_dir)
+      end)
+      
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: temp_dir})
+      
+      state = Supervisor.get_state(pid)
+      assert state.sandbox_path == temp_dir
+      
+      GenServer.stop(pid)
+    end
+
+    test "sandbox_path is stored in state even if directory doesn't exist" do
+      non_existent = "/tmp/haptic-nonexistent-#{:erlang.unique_integer([:positive])}"
+      
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: non_existent})
+      
+      state = Supervisor.get_state(pid)
+      assert state.sandbox_path == non_existent
+      
+      GenServer.stop(pid)
+    end
+  end
+
+  describe "validate_path/2 - valid paths within sandbox" do
+    test "returns ok for path at sandbox root" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
+      
+      result = Supervisor.validate_path(pid, "/tmp/sandbox/file.txt")
+      assert result == {:ok, "/tmp/sandbox/file.txt"}
+      
+      GenServer.stop(pid)
+    end
+
+    test "returns ok for path in sandbox subdirectory" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
+      
+      result = Supervisor.validate_path(pid, "/tmp/sandbox/subdir/file.txt")
+      assert result == {:ok, "/tmp/sandbox/subdir/file.txt"}
+      
+      GenServer.stop(pid)
+    end
+
+    test "returns ok for sandbox path itself" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
+      
+      result = Supervisor.validate_path(pid, "/tmp/sandbox")
+      assert result == {:ok, "/tmp/sandbox"}
+      
+      GenServer.stop(pid)
+    end
+
+    test "returns ok for relative path within sandbox" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
+      
+      result = Supervisor.validate_path(pid, "/tmp/sandbox/./file.txt")
+      assert result == {:ok, "/tmp/sandbox/./file.txt"}
+      
+      GenServer.stop(pid)
+    end
+  end
+
+  describe "validate_path/2 - invalid paths outside sandbox" do
+    test "returns error for path escaping with ../" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
+      
+      result = Supervisor.validate_path(pid, "/tmp/sandbox/../outside/file.txt")
+      assert result == {:error, :sandbox_violation}
+      
+      GenServer.stop(pid)
+    end
+
+    test "returns error for path completely outside sandbox" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
+      
+      result = Supervisor.validate_path(pid, "/outside/file.txt")
+      assert result == {:error, :sandbox_violation}
+      
+      GenServer.stop(pid)
+    end
+
+    test "returns error for parent directory access" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
+      
+      result = Supervisor.validate_path(pid, "/tmp/../var/file.txt")
+      assert result == {:error, :sandbox_violation}
+      
+      GenServer.stop(pid)
+    end
+
+    test "returns error for sandbox root escape" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
+      
+      result = Supervisor.validate_path(pid, "/tmp")
+      assert result == {:error, :sandbox_violation}
+      
+      GenServer.stop(pid)
+    end
+  end
+
+  describe "Sandbox initialization with default sandbox base dir" do
+    test "creates sandbox using sandbox manager when no sandbox_path provided" do
+      Application.put_env(:haptic, :sandbox_base_dir, "/tmp/haptic-default-test")
+      
+      # The supervisor tries to create a sandbox with git worktree
+      # When it fails (non-existent repo), it falls back to sandbox_base_dir/agent-{id}
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, repo_url: "/nonexistent"})
+      
+      state = Supervisor.get_state(pid)
+      assert state.sandbox_path != nil
+      assert String.starts_with?(state.sandbox_path, "/tmp/haptic-default-test/agent-")
+      
+      GenServer.stop(pid)
+      
+      Application.delete_env(:haptic, :sandbox_base_dir)
+    end
+
+    test "uses sandbox_base_dir config when creating sandbox" do
+      Application.put_env(:haptic, :sandbox_base_dir, "/tmp/haptic-custom-base")
+      
+      # Verify the fallback path uses sandbox_base_dir
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, repo_url: "/nonexistent"})
+      
+      state = Supervisor.get_state(pid)
+      assert state.sandbox_path != nil
+      assert String.starts_with?(state.sandbox_path, "/tmp/haptic-custom-base/agent-")
+      
+      GenServer.stop(pid)
+      
+      Application.delete_env(:haptic, :sandbox_base_dir)
+    end
+
+    test "sandbox_path persists through state updates" do
+      sandbox_path = "/tmp/sandbox-#{:erlang.unique_integer([:positive])}"
+      File.mkdir_p!(sandbox_path)
+      
+      on_exit(fn -> 
+        if File.exists?(sandbox_path), do: File.rm_rf!(sandbox_path)
+      end)
+      
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: sandbox_path})
+      
+      state1 = Supervisor.get_state(pid)
+      assert state1.sandbox_path == sandbox_path
+      
+      Supervisor.update_mode(pid, :babysit)
+      
+      state2 = Supervisor.get_state(pid)
+      assert state2.sandbox_path == sandbox_path
+      
+      GenServer.stop(pid)
+    end
+
+    test "multiple supervisors can have different sandbox paths" do
+      sandbox1 = "/tmp/sandbox-1-#{:erlang.unique_integer([:positive])}"
+      sandbox2 = "/tmp/sandbox-2-#{:erlang.unique_integer([:positive])}"
+      File.mkdir_p!(sandbox1)
+      File.mkdir_p!(sandbox2)
+      
+      on_exit(fn -> 
+        if File.exists?(sandbox1), do: File.rm_rf!(sandbox1)
+        if File.exists?(sandbox2), do: File.rm_rf!(sandbox2)
+      end)
+      
+      {:ok, pid1} = Supervisor.start_link(%{mode: :delegate, sandbox_path: sandbox1})
+      {:ok, pid2} = Supervisor.start_link(%{mode: :delegate, sandbox_path: sandbox2})
+      
+      state1 = Supervisor.get_state(pid1)
+      state2 = Supervisor.get_state(pid2)
+      
+      assert state1.sandbox_path == sandbox1
+      assert state2.sandbox_path == sandbox2
+      assert state1.sandbox_path != state2.sandbox_path
+      
+      GenServer.stop(pid1)
+      GenServer.stop(pid2)
+    end
+  end
+
+  describe "State struct with sandbox_path field" do
+    test "state struct contains sandbox_path field" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/test-sandbox"})
+      
+      state = Supervisor.get_state(pid)
+      assert %State{} = state
+      assert Map.has_key?(state, :sandbox_path)
+      
+      GenServer.stop(pid)
+    end
+
+    test "sandbox_path field is accessible via struct access" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox-access"})
+      
+      state = Supervisor.get_state(pid)
+      assert state.sandbox_path == "/tmp/sandbox-access"
+      
+      GenServer.stop(pid)
+    end
+  end
+
+  describe "get_state/1 returns state with sandbox_path" do
+    test "get_state includes sandbox_path when provided" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/test-path"})
+      
+      state = Supervisor.get_state(pid)
+      assert state.sandbox_path == "/tmp/test-path"
+      assert state.sandbox_path != nil
+      
+      GenServer.stop(pid)
+    end
+
+    test "get_state sandbox_path is created when not provided" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
+      
+      state = Supervisor.get_state(pid)
+      assert state.sandbox_path != nil
+      assert is_binary(state.sandbox_path)
+      
+      GenServer.stop(pid)
+    end
+  end
+
+  describe "update_mode/2 preserves sandbox_path" do
+    test "sandbox_path unchanged after mode update" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/preserved-path"})
+      
+      initial_state = Supervisor.get_state(pid)
+      assert initial_state.sandbox_path == "/tmp/preserved-path"
+      
+      Supervisor.update_mode(pid, :babysit)
+      
+      after_state = Supervisor.get_state(pid)
+      assert after_state.sandbox_path == "/tmp/preserved-path"
+      
+      GenServer.stop(pid)
+    end
+
+    test "sandbox_path unchanged after multiple mode updates" do
+      sandbox_path = "/tmp/multi-update-sandbox"
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: sandbox_path})
+      
+      Supervisor.update_mode(pid, :babysit)
+      Supervisor.update_mode(pid, :autonomous)
+      Supervisor.update_mode(pid, :delegate)
+      
+      final_state = Supervisor.get_state(pid)
+      assert final_state.sandbox_path == sandbox_path
+      
+      GenServer.stop(pid)
+    end
+
+    test "sandbox_path preserved through broadcast_mode_change" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/broadcast-sandbox"})
+      
+      Supervisor.broadcast_mode_change(pid, :babysit)
+      Supervisor.broadcast_mode_change(pid, :autonomous)
+      
+      state = Supervisor.get_state(pid)
+      assert state.sandbox_path == "/tmp/broadcast-sandbox"
+      
+      GenServer.stop(pid)
+    end
+  end
+
+  describe "to_map/1 includes sandbox_path" do
+    test "to_map includes sandbox_path when set" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/map-sandbox"})
+
+      state = Supervisor.get_state(pid)
+      state_map = State.to_map(state)
+
+      assert state_map[:sandbox_path] == "/tmp/map-sandbox"
+      assert state_map[:sandbox_path] != nil
+
+      GenServer.stop(pid)
+    end
+
+    test "to_map sandbox_path is set when not explicitly provided" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
+
+      state = Supervisor.get_state(pid)
+      state_map = State.to_map(state)
+
+      assert state_map[:sandbox_path] != nil
+      assert is_binary(state_map[:sandbox_path])
+
+      GenServer.stop(pid)
+    end
+
+    test "to_map preserves sandbox_path through state updates" do
+      sandbox_path = "/tmp/updated-sandbox"
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: sandbox_path})
+
+      Supervisor.update_mode(pid, :babysit)
+      Supervisor.update_mode(pid, :autonomous)
+
+      state = Supervisor.get_state(pid)
+      state_map = State.to_map(state)
+
+      assert state_map[:sandbox_path] == sandbox_path
+      assert state_map[:mode] == :autonomous
+
+      GenServer.stop(pid)
+    end
+
+    test "to_map includes all state fields including sandbox_path" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/full-map"})
+
+      state = Supervisor.get_state(pid)
+      state_map = State.to_map(state)
+
+      assert Map.has_key?(state_map, :mode)
+      assert Map.has_key?(state_map, :agent_status)
+      assert Map.has_key?(state_map, :goals)
+      assert Map.has_key?(state_map, :decision_tree)
+      assert Map.has_key?(state_map, :sandbox_path)
+
+      assert state_map[:sandbox_path] == "/tmp/full-map"
+
+      GenServer.stop(pid)
+    end
+  end
+
+  describe "start_link/1 with custom sandbox_base_dir" do
+    test "uses sandbox_base_dir config for fallback path when git worktree fails" do
+      Application.put_env(:haptic, :sandbox_base_dir, "/tmp/haptic-custom-base")
+      
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, repo_url: "/nonexistent"})
+      
+      state = Supervisor.get_state(pid)
+      assert state.sandbox_path != nil
+      assert String.starts_with?(state.sandbox_path, "/tmp/haptic-custom-base/agent-")
+      
+      GenServer.stop(pid)
+      
+      Application.delete_env(:haptic, :sandbox_base_dir)
+    end
+  end
+
+  describe "init/1 with sandbox_path in state" do
+    test "sandbox_path persists through state initialization" do
+      sandbox_path = "/tmp/persist-test-#{:erlang.unique_integer([:positive])}"
+      File.mkdir_p!(sandbox_path)
+      
+      on_exit(fn ->
+        if File.exists?(sandbox_path), do: File.rm_rf!(sandbox_path)
+      end)
+      
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: sandbox_path})
+      
+      state = Supervisor.get_state(pid)
+      assert state.sandbox_path == sandbox_path
+      
+      Supervisor.update_mode(pid, :babysit)
+      
+      state_after = Supervisor.get_state(pid)
+      assert state_after.sandbox_path == sandbox_path
+      
+      GenServer.stop(pid)
+    end
+  end
+
+  describe "init/1 with nil sandbox_path (fallback case)" do
+    test "start_link/1 with no sandbox_path config uses nil fallback" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
+      
+      state = Supervisor.get_state(pid)
+      assert is_nil(state.sandbox_path) == false
+      assert is_binary(state.sandbox_path)
+      
+      GenServer.stop(pid)
+    end
+
+    test "state.sandbox_path is nil when not provided in init/1 direct call" do
+      result = Supervisor.init(%{mode: :delegate})
+      
+      assert {:ok, state} = result
+      assert is_nil(state.sandbox_path)
+    end
+
+    test "state initializes correctly with only mode in init/1" do
+      result = Supervisor.init(%{mode: :autonomous})
+      
+      assert {:ok, state} = result
+      assert state.mode == :autonomous
+      assert is_nil(state.sandbox_path)
+      assert state.agent_status == :idle
+      assert is_list(state.goals)
+      assert is_list(state.decision_tree)
+    end
+  end
+
+  describe "validate_path/2 with fallback path" do
+    test "validate_path works when sandbox_path is created by fallback" do
+      Application.put_env(:haptic, :sandbox_base_dir, "/tmp/haptic-validate-fallback")
+      
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, repo_url: "/nonexistent"})
+      
+      state = Supervisor.get_state(pid)
+      assert state.sandbox_path != nil
+      
+      result = Supervisor.validate_path(pid, state.sandbox_path <> "/test.txt")
+      assert result == {:ok, state.sandbox_path <> "/test.txt"}
+      
+      GenServer.stop(pid)
+      
+      Application.delete_env(:haptic, :sandbox_base_dir)
+    end
   end
 end

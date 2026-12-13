@@ -9,32 +9,38 @@ defmodule Haptic.Agent.Supervisor do
 
   ## State Structure
 
-      %{
-        mode: :delegate,
-        agent_status: :idle,
-        goals: [],
-        decision_tree: []
-      }
+  ```
+  %{
+    mode: :delegate,
+    agent_status: :idle,
+    goals: [],
+    decision_tree: []
+  }
+  ```
 
   ## Usage
 
-      # Start with default configuration
-      {:ok, pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate})
+  ```
+  # Start with default configuration
+  {:ok, pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate})
 
-      # Get current state
-      state = GenServer.call(pid, :get_state)
+  # Get current state
+  state = GenServer.call(pid, :get_state)
 
-      # Update mode without restart
-      :ok = GenServer.call(pid, {:update_mode, :babysit})
+  # Update mode without restart
+  :ok = GenServer.call(pid, {:update_mode, :babysit})
+  ```
 
   """
 
   use GenServer
 
-  alias Haptic.Agent.State
-
   @type mode :: :babysit | :delegate | :autonomous
   @type state :: Haptic.Agent.State.t()
+  @type operation_type :: :read | :write | :execute
+
+  alias Haptic.Agent.State
+  alias Haptic.Sandbox.PathValidator
 
   # Client API
 
@@ -44,6 +50,7 @@ defmodule Haptic.Agent.Supervisor do
   ## Options
 
     - `:mode` - Initial execution mode (required if not in config, must be one of :babysit, :delegate, :autonomous)
+    - `:sandbox_path` - Path to sandbox workspace (optional, will be created if not provided)
 
   ## Examples
 
@@ -70,7 +77,22 @@ defmodule Haptic.Agent.Supervisor do
 
     case mode do
       {:ok, valid_mode} ->
-        GenServer.start_link(__MODULE__, %{mode: valid_mode})
+        sandbox_path =
+          case config[:sandbox_path] do
+            nil ->
+              # Create sandbox using git worktree
+              agent_id = :erlang.unique_integer([:positive])
+              repo_url = config[:repo_url] || "https://github.com/anomalyco/haptic.git"
+              case Haptic.Sandbox.Manager.create("#{agent_id}", repo_url) do
+                {:ok, path} -> path
+                {:error, _} ->
+                  sandbox_base = Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox")
+                  Path.join(sandbox_base, "agent-#{agent_id}")
+              end
+            path -> path
+          end
+
+        GenServer.start_link(__MODULE__, %{mode: valid_mode, sandbox_path: sandbox_path})
 
       {:error, _reason} ->
         {:error, Haptic.Error.new(:invalid_config, "Invalid execution mode", %{mode: config[:mode]})}
@@ -143,7 +165,12 @@ defmodule Haptic.Agent.Supervisor do
     case mode do
       {:ok, valid_mode} ->
         state = State.new(valid_mode)
-        {:ok, state}
+        state_with_sandbox =
+          case initial_state[:sandbox_path] do
+            nil -> state
+            path -> State.update(state, %{sandbox_path: path})
+          end
+        {:ok, state_with_sandbox}
 
       {:error, _reason} ->
         {:error, Haptic.Error.new(:invalid_config, "Invalid execution mode", %{mode: initial_state[:mode]})}
@@ -169,8 +196,16 @@ defmodule Haptic.Agent.Supervisor do
   end
 
   @impl true
+  def handle_call({:validate_path, path}, _from, state) do
+    case PathValidator.valid_within_sandbox?(path, state.sandbox_path) do
+      true -> {:reply, {:ok, path}, state}
+      false -> {:reply, {:error, :sandbox_violation}, state}
+    end
+  end
+
+  @impl true
   def handle_cast({:report_violation, _context}, state) do
-    # Report to sandbox manager and request human review
+    # Report to sandbox manager, stop, request human review
     {:stop, {:shutdown, :violation}, state}
   end
 
@@ -178,6 +213,29 @@ defmodule Haptic.Agent.Supervisor do
   def handle_cast({:broadcast_mode, new_mode}, state) do
     new_state = State.update(state, %{mode: new_mode})
     {:noreply, new_state}
+  end
+
+  @doc """
+  Validates that a path is within the sandbox boundary.
+
+  Returns `{:ok, path}` if valid, `{:error, :sandbox_violation}` if path escapes sandbox.
+
+  ## Examples
+
+      iex> {:ok, pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
+      iex> Haptic.Agent.Supervisor.validate_path(pid, "/tmp/sandbox/file.txt")
+      {:ok, "/tmp/sandbox/file.txt"}
+
+      iex> Haptic.Agent.Supervisor.validate_path(pid, "/outside/file.txt")
+      {:error, :sandbox_violation}
+
+  """
+  @spec validate_path(pid(), String.t()) :: {:ok, String.t()} | {:error, :sandbox_violation}
+  def validate_path(pid, path) do
+    case GenServer.call(pid, {:validate_path, path}) do
+      {:ok, _} = result -> result
+      {:error, _} = result -> result
+    end
   end
 
   defp validate_mode(mode) when mode in [:babysit, :delegate, :autonomous], do: {:ok, mode}

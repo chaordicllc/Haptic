@@ -142,4 +142,96 @@ defmodule Haptic.Agent.StateTest do
       assert State.get_status(state) == :idle
     end
   end
+
+  describe "new/1 with sandbox_path" do
+    test "creates state with sandbox_path via update" do
+      sandbox_path = "/tmp/test-sandbox"
+      state = State.new(:delegate) |> State.update(%{sandbox_path: sandbox_path})
+
+      assert state.sandbox_path == sandbox_path
+    end
+  end
+
+  describe "update/2 preserves sandbox_path" do
+    test "sandbox_path preserved when updating other fields" do
+      sandbox_path = "/tmp/preserved-sandbox"
+      state = State.new(:delegate) |> State.update(%{sandbox_path: sandbox_path})
+      new_state = State.update(state, %{mode: :babysit, agent_status: :running})
+
+      assert new_state.sandbox_path == sandbox_path
+      assert new_state.mode == :babysit
+      assert new_state.agent_status == :running
+    end
+
+    test "sandbox_path can be updated" do
+      old_path = "/tmp/old-sandbox"
+      new_path = "/tmp/new-sandbox"
+      state = State.new(:delegate) |> State.update(%{sandbox_path: old_path})
+      new_state = State.update(state, %{sandbox_path: new_path})
+
+      assert new_state.sandbox_path == new_path
+      assert new_state.sandbox_path != old_path
+    end
+
+    test "sandbox_path preserved when adding goals" do
+      sandbox_path = "/tmp/goal-sandbox"
+      state = State.new(:delegate) |> State.update(%{sandbox_path: sandbox_path})
+      new_state = State.add_goal(state, %{id: "goal-1", description: "test", status: :active})
+
+      assert new_state.sandbox_path == sandbox_path
+      assert length(new_state.goals) == 1
+    end
+
+    test "sandbox_path preserved when adding decisions" do
+      sandbox_path = "/tmp/decision-sandbox"
+      state = State.new(:delegate) |> State.update(%{sandbox_path: sandbox_path})
+      new_state = State.add_decision(state, %{
+        id: "dec-1",
+        timestamp: ~N[2026-12-13 10:00:00],
+        input: "test",
+        action: "test",
+        outcome: "test"
+      })
+
+      assert new_state.sandbox_path == sandbox_path
+      assert length(new_state.decision_tree) == 1
+    end
+  end
+
+  describe "to_map/1 includes sandbox_path" do
+    test "converts state with sandbox_path to map" do
+      sandbox_path = "/tmp/map-sandbox"
+      state = State.new(:delegate) |> State.update(%{sandbox_path: sandbox_path})
+      map = State.to_map(state)
+
+      assert map.sandbox_path == sandbox_path
+      assert map.mode == :delegate
+      assert map.agent_status == :idle
+      assert map.goals == []
+      assert map.decision_tree == []
+    end
+
+    test "map includes sandbox_path when nil" do
+      state = State.new(:delegate)
+      map = State.to_map(state)
+
+      assert map.sandbox_path == nil
+    end
+
+    test "map sandbox_path persists through multiple updates" do
+      sandbox_path = "/tmp/persist-sandbox"
+      state = State.new(:delegate)
+      state = State.update(state, %{sandbox_path: sandbox_path})
+      state = State.update(state, %{mode: :babysit})
+      state = State.add_goal(state, %{id: "g1", description: "test", status: :active})
+      state = State.add_decision(state, %{id: "d1", timestamp: ~N[2026-12-13 10:00:00], input: "i", action: "a", outcome: "o"})
+
+      map = State.to_map(state)
+
+      assert map.sandbox_path == sandbox_path
+      assert map.mode == :babysit
+      assert length(map.goals) == 1
+      assert length(map.decision_tree) == 1
+    end
+  end
 end

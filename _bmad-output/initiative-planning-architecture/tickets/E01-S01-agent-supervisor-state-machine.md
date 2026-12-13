@@ -9,6 +9,7 @@ invariants: ["INV-1", "INV-2"]
 after: []
 hitl: false
 risk: medium
+status: done
 ---
 
 # E01-S01: Agent Supervisor State Machine

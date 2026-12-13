@@ -31,10 +31,11 @@ defmodule Haptic.Agent.State do
           mode: Haptic.Agent.Modes.mode(),
           agent_status: atom(),
           goals: [goal()],
-          decision_tree: [decision_node()]
+          decision_tree: [decision_node()],
+          sandbox_path: String.t() | nil
         }
 
-  defstruct [:mode, :agent_status, :goals, :decision_tree]
+  defstruct [:mode, :agent_status, :goals, :decision_tree, :sandbox_path]
 
   @doc """
   Creates a new agent state with the given mode.
@@ -51,7 +52,8 @@ defmodule Haptic.Agent.State do
       mode: mode,
       agent_status: :idle,
       goals: [],
-      decision_tree: []
+      decision_tree: [],
+      sandbox_path: nil
     }
   end
 
@@ -71,11 +73,13 @@ defmodule Haptic.Agent.State do
     agent_status = Map.get(updates, :agent_status, state.agent_status)
     goals = Map.get(updates, :goals, state.goals)
     decision_tree = Map.get(updates, :decision_tree, state.decision_tree)
+    sandbox_path = Map.get(updates, :sandbox_path, state.sandbox_path)
     %__MODULE__{
       mode: mode,
       agent_status: agent_status,
       goals: goals,
-      decision_tree: decision_tree
+      decision_tree: decision_tree,
+      sandbox_path: sandbox_path
     }
   end
 
@@ -154,13 +158,14 @@ defmodule Haptic.Agent.State do
       %{mode: :delegate, agent_status: :idle, goals: [], decision_tree: []}
 
   """
-  @spec to_map(t()) :: %{mode: Haptic.Agent.Modes.mode(), agent_status: atom(), goals: [goal()], decision_tree: [decision_node()]}
+  @spec to_map(t()) :: %{mode: Haptic.Agent.Modes.mode(), agent_status: atom(), goals: [goal()], decision_tree: [decision_node()], sandbox_path: String.t() | nil}
   def to_map(state) do
     %{
       mode: state.mode,
       agent_status: state.agent_status,
       goals: state.goals,
-      decision_tree: state.decision_tree
+      decision_tree: state.decision_tree,
+      sandbox_path: state.sandbox_path
     }
   end
 end
