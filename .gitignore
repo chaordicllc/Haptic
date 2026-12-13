@@ -26,6 +26,9 @@ priv/gettext/*
 *~
 .DS_Store
 
+# Excoveralls output
+cover/
+
 # OS
 .DS_Store
 Thumbs.db
