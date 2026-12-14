@@ -31,8 +31,8 @@ defmodule Haptic.Sandbox.PathValidatorTest do
 
     test "invalid paths (nil, empty, etc)" do
       assert PathValidator.valid_within_sandbox?(nil, "/sandbox/agent") == false
-      assert PathValidator.valid_within_sandbox?("", "/sandbox/agent") == true
-      assert PathValidator.valid_within_sandbox?("relative/path", "") == true
+      assert PathValidator.valid_within_sandbox?("", "/sandbox/agent") == false
+      assert PathValidator.valid_within_sandbox?("relative/path", "") == false
     end
 
     test "sandbox path edge cases" do

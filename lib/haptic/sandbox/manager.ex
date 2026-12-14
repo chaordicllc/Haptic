@@ -26,9 +26,11 @@ defmodule Haptic.Sandbox.Manager do
   @doc """
   Creates a sandbox workspace for an agent using git worktree.
 
+  The `repo_path` must be a valid git repository (containing a `.git` directory).
+
   ## Examples
 
-      iex> Haptic.Sandbox.Manager.create("agent-123", "/path/to/repo")
+      iex> Haptic.Sandbox.Manager.create("agent-123", "/path/to/local/repo")
       {:ok, "/tmp/haptic-sandbox/agent-123-1734105600"}
 
       iex> Haptic.Sandbox.Manager.create("agent-123", "/path/to/repo")
@@ -37,8 +39,9 @@ defmodule Haptic.Sandbox.Manager do
   """
   @spec create(String.t(), String.t()) :: {:ok, String.t()} | {:error, String.t()}
   def create(agent_id, repo_path) do
-    sandbox_base = Path.expand(Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox"))
-    timestamp = System.os_time(:second)
+      sandbox_base = Path.expand(Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox"))
+      repo_path = Path.expand(repo_path)
+      timestamp = System.os_time(:second)
     sandbox_path = Path.join([sandbox_base, "agent-#{agent_id}-#{timestamp}"])
     branch = "haptic/agent-#{agent_id}-#{timestamp}"
 
@@ -123,22 +126,50 @@ defmodule Haptic.Sandbox.Manager do
       iex> Haptic.Sandbox.Manager.valid_path?("/outside/file.txt", "/sandbox/agent")
       false
 
+      iex> Haptic.Sandbox.Manager.valid_path?("", "/sandbox/agent")
+      false
+
+      iex> Haptic.Sandbox.Manager.valid_path?(nil, "/sandbox/agent")
+      false
+
   """
   @spec valid_path?(String.t(), String.t()) :: boolean()
   def valid_path?(path, _sandbox_path) when not is_binary(path), do: false
 
   def valid_path?(path, "") when is_binary(path), do: false
 
+  def valid_path?(path, _sandbox_path) when path == "", do: false
+
   def valid_path?(path, sandbox_path) do
     sandbox_path = String.trim_trailing(sandbox_path, "/")
 
     with true <- String.starts_with?(path, sandbox_path <> "/") or path == sandbox_path,
-         false <- String.contains?(path, ~w(../ /../ ..\\)),
+         false <- String.contains?(path, ~w(../)),
          expanded = Path.expand(path, "/"),
+         true <- not symlink_outside?(expanded, sandbox_path),
          true <- String.starts_with?(expanded, sandbox_path <> "/") or expanded == sandbox_path do
-      true
-    else
-      _ -> false
+       true
+     else
+       _ -> false
+     end
+  end
+
+  defp symlink_outside?(path, sandbox_path) do
+    case :file.read_link(path) do
+      {:ok, target} ->
+        absolute_target = if :erlang.is_list(target) and hd(target) == ?/ do
+          target
+        else
+          Path.join(Path.dirname(path), target)
+        end
+        expanded = Path.expand(absolute_target)
+        not String.starts_with?(expanded, sandbox_path <> "/") and expanded != sandbox_path
+
+      {:error, :einval} ->
+        false
+
+      _ ->
+        false
     end
   end
 end

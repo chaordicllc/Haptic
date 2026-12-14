@@ -118,4 +118,99 @@ defmodule Haptic.Sandbox.ManagerTest do
       assert {:error, _} = Haptic.Sandbox.Manager.delete("empty-agent")
     end
   end
+
+  describe "concurrent creation" do
+    test "multiple concurrent create/2 calls for same agent_id should handle gracefully" do
+      agent_id = "concurrent-same-agent-#{System.unique_integer([:positive])}"
+      repo_url = "/Users/michaeldwyer/Haptic"
+
+      tasks =
+        1..3
+        |> Enum.map(fn _ ->
+          Task.async(fn ->
+            Haptic.Sandbox.Manager.create(agent_id, repo_url)
+          end)
+        end)
+
+      results = Enum.map(tasks, &Task.await(&1, 5000))
+
+      success_count = Enum.count(results, &match?({:ok, _}, &1))
+      error_count = Enum.count(results, &match?({:error, _}, &1))
+
+      assert success_count >= 1
+      assert error_count >= 0
+
+      on_exit(fn -> Haptic.Sandbox.Manager.delete(agent_id) end)
+    end
+
+    test "multiple concurrent create/2 calls for different agent_ids should all succeed" do
+      repo_url = "/Users/michaeldwyer/Haptic"
+
+      tasks =
+        1..5
+        |> Enum.map(fn i ->
+          agent_id = "concurrent-different-agent-#{System.unique_integer([:positive])}-#{i}"
+          Task.async(fn ->
+            {:ok, _path} = Haptic.Sandbox.Manager.create(agent_id, repo_url)
+            agent_id
+          end)
+        end)
+
+      agent_ids = Enum.map(tasks, &Task.await(&1, 5000))
+
+      assert length(agent_ids) == 5
+      assert Enum.uniq(agent_ids) == agent_ids
+
+      Enum.each(agent_ids, &Haptic.Sandbox.Manager.delete(&1))
+    end
+  end
+
+  describe "symlink attacks" do
+    setup do
+      temp_dir = "/tmp/symlink-test-#{System.unique_integer([:positive])}"
+      File.mkdir_p!(temp_dir)
+
+      on_exit(fn ->
+        File.rm_rf!(temp_dir)
+      end)
+
+      %{
+        temp_dir: temp_dir,
+        sandbox_dir: Path.join(temp_dir, "sandbox"),
+        external_dir: Path.join(temp_dir, "external")
+      }
+    end
+
+    test "path through symlink pointing outside sandbox should return false", %{
+      sandbox_dir: sandbox_dir,
+      external_dir: external_dir
+    } do
+      File.mkdir_p!(sandbox_dir)
+      File.mkdir_p!(external_dir)
+
+      external_file = Path.join(external_dir, "secret.txt")
+      File.write!(external_file, "sensitive data")
+
+      symlink_path = Path.join(sandbox_dir, "link_to_external")
+      :ok = File.mkdir_p!(Path.dirname(symlink_path))
+      File.ln_s!(external_file, symlink_path)
+
+      assert Haptic.Sandbox.Manager.valid_path?(symlink_path, sandbox_dir) == false
+    end
+
+    test "path that would escape via symlink in sandbox should return false", %{
+      sandbox_dir: sandbox_dir,
+      temp_dir: temp_dir
+    } do
+      File.mkdir_p!(sandbox_dir)
+
+      escape_target = Path.join(temp_dir, "escaped.txt")
+      File.write!(escape_target, "escaped content")
+
+      symlink_in_sandbox = Path.join(sandbox_dir, "escape_link")
+      File.ln_s!(escape_target, symlink_in_sandbox)
+
+      assert Haptic.Sandbox.Manager.valid_path?(symlink_in_sandbox, sandbox_dir) == false
+    end
+  end
 end

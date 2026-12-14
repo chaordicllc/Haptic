@@ -158,7 +158,16 @@ defmodule Haptic.Agent.Supervisor do
   # Server callbacks
 
   @impl true
-  @spec init(map()) :: {:ok, State.t()} | {:error, Haptic.Error.t()}
+  @spec init(map()) ::
+          {:ok,
+           %State{
+             mode: mode(),
+             agent_status: atom(),
+             goals: [State.goal()],
+             decision_tree: [State.decision_node()],
+             sandbox_path: String.t() | nil
+           }}
+          | {:error, Haptic.Error.t()}
   def init(initial_state) do
     mode = validate_mode(initial_state[:mode])
 
@@ -196,11 +205,40 @@ defmodule Haptic.Agent.Supervisor do
   end
 
   @impl true
-  def handle_call({:validate_path, path}, _from, state) do
+  def handle_call({:read_file, path}, _from, state) do
+    case PathValidator.valid_within_sandbox?(path, state.sandbox_path) do
+      true ->
+        case File.read(path) do
+          {:ok, content} -> {:reply, {:ok, content}, state}
+          {:error, reason} -> {:reply, {:error, reason}, state}
+        end
+      false -> {:reply, {:error, :sandbox_violation}, state}
+    end
+  end
+
+  @impl true
+  def handle_call({:write_file, path, content}, _from, state) do
+    case PathValidator.valid_within_sandbox?(path, state.sandbox_path) do
+      true ->
+        case File.write(path, content) do
+          :ok -> {:reply, :ok, state}
+          {:error, reason} -> {:reply, {:error, reason}, state}
+        end
+      false -> {:reply, {:error, :sandbox_violation}, state}
+    end
+  end
+
+  @impl true
+  def handle_call({:validate_path, path}, _from, state) when not is_nil(state.sandbox_path) do
     case PathValidator.valid_within_sandbox?(path, state.sandbox_path) do
       true -> {:reply, {:ok, path}, state}
       false -> {:reply, {:error, :sandbox_violation}, state}
     end
+  end
+
+  @impl true
+  def handle_call({:validate_path, _path}, _from, state) do
+    {:reply, {:error, :no_sandbox}, state}
   end
 
   @impl true
@@ -214,6 +252,9 @@ defmodule Haptic.Agent.Supervisor do
     new_state = State.update(state, %{mode: new_mode})
     {:noreply, new_state}
   end
+
+  defp validate_mode(mode) when mode in [:babysit, :delegate, :autonomous], do: {:ok, mode}
+  defp validate_mode(_), do: {:error, :invalid_mode}
 
   @doc """
   Validates that a path is within the sandbox boundary.
@@ -238,8 +279,51 @@ defmodule Haptic.Agent.Supervisor do
     end
   end
 
-  defp validate_mode(mode) when mode in [:babysit, :delegate, :autonomous], do: {:ok, mode}
-  defp validate_mode(_), do: {:error, :invalid_mode}
+  @doc """
+  Reads a file within the sandbox.
+
+  Validates that the path is within the sandbox boundary before reading.
+
+  Returns `{:ok, content}` if valid and file exists, `{:error, :sandbox_violation}` if path escapes sandbox,
+  or `{:error, reason}` for file read errors.
+
+  ## Examples
+
+      iex> {:ok, pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
+      iex> Haptic.Agent.Supervisor.read_file(pid, "/tmp/sandbox/file.txt")
+      {:ok, "...file content..."}
+
+  """
+  @spec read_file(pid(), String.t()) :: {:ok, String.t()} | {:error, :sandbox_violation} | {:error, atom()}
+  def read_file(pid, path) do
+    case GenServer.call(pid, {:read_file, path}) do
+      {:ok, _} = result -> result
+      {:error, _} = result -> result
+    end
+  end
+
+  @doc """
+  Writes content to a file within the sandbox.
+
+  Validates that the path is within the sandbox boundary before writing.
+
+  Returns `:ok` if valid and write succeeds, `{:error, :sandbox_violation}` if path escapes sandbox,
+  or `{:error, reason}` for file write errors.
+
+  ## Examples
+
+      iex> {:ok, pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
+      iex> Haptic.Agent.Supervisor.write_file(pid, "/tmp/sandbox/file.txt", "content")
+      :ok
+
+  """
+  @spec write_file(pid(), String.t(), String.t()) :: :ok | {:error, :sandbox_violation} | {:error, atom()}
+  def write_file(pid, path, content) do
+    case GenServer.call(pid, {:write_file, path, content}) do
+      :ok = result -> result
+      {:error, _} = result -> result
+    end
+  end
 
   @doc """
   Broadcasts a mode change to the agent supervisor.

@@ -4,4 +4,4 @@
 
 import Config
 
-config :haptic, :default_mode, :autonomous
+config :haptic, :default_mode, :babysit

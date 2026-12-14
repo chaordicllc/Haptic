@@ -22,8 +22,20 @@ defmodule Haptic.Sandbox.PathValidator do
       iex> Haptic.Sandbox.PathValidator.valid_within_sandbox?("/sandbox/../outside/file.txt", "/sandbox/agent")
       false
 
+      iex> Haptic.Sandbox.PathValidator.valid_within_sandbox?("", "/sandbox/agent")
+      false
+
+      iex> Haptic.Sandbox.PathValidator.valid_within_sandbox?(nil, "/sandbox/agent")
+      false
+
   """
   @spec valid_within_sandbox?(String.t(), String.t()) :: boolean()
+  def valid_within_sandbox?(path, _sandbox_path) when not is_binary(path), do: false
+
+  def valid_within_sandbox?(path, _sandbox_path) when path == "", do: false
+
+  def valid_within_sandbox?(path, "") when is_binary(path), do: false
+
   def valid_within_sandbox?(path, sandbox_path) do
     try do
       # Get absolute sandbox path
@@ -45,6 +57,7 @@ defmodule Haptic.Sandbox.PathValidator do
 
   defp do_normalize(path) do
     path
+    |> String.replace("\\", "/")
     |> String.split("/")
     |> Enum.reduce([], fn part, acc ->
       case part do

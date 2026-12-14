@@ -281,6 +281,26 @@ defmodule Haptic.ConfigTest do
     test "returns empty list for nil-like content" do
       assert Haptic.Config.parse_existing_config("nil") == []
     end
+
+    test "returns empty list for invalid quoted expression" do
+      assert Haptic.Config.parse_existing_config("{:invalid}") == []
+    end
+
+    test "returns empty list for single atom" do
+      assert Haptic.Config.parse_existing_config(":atom") == []
+    end
+
+    test "returns empty list for quoted string" do
+      assert Haptic.Config.parse_existing_config("\"string\"") == []
+    end
+
+    test "returns empty list for incomplete elixir syntax" do
+      assert Haptic.Config.parse_existing_config("config :haptic, ") == []
+    end
+
+    test "returns empty list for code with syntax errors" do
+      assert Haptic.Config.parse_existing_config("import Config\n\nconfig :haptic, :key") == []
+    end
   end
 
   describe "extract_config_entries/1 edge cases" do
@@ -297,11 +317,269 @@ defmodule Haptic.ConfigTest do
       assert Haptic.Config.extract_config_entries({:config, [], [:haptic, :key]}) == []
       assert Haptic.Config.extract_config_entries({:config, [], [:haptic, :key, :value, :extra]}) == []
     end
+
+    test "returns empty list for config tuple with missing value" do
+      assert Haptic.Config.extract_config_entries({:config, [], [:haptic]}) == []
+    end
+
+    test "returns empty list for config tuple with atom key but invalid app" do
+      assert Haptic.Config.extract_config_entries({:config, [], [:other_app, :key, :value]}) == []
+    end
+
+    test "returns empty list for non-tuple input" do
+      assert Haptic.Config.extract_config_entries("string") == []
+      assert Haptic.Config.extract_config_entries(123) == []
+      assert Haptic.Config.extract_config_entries(nil) == []
+      assert Haptic.Config.extract_config_entries([]) == []
+    end
+
+    test "returns empty list for nested block without config entries" do
+      assert Haptic.Config.extract_config_entries({:__block__, [], [{:other, [], []}]}) == []
+    end
+
+    test "extract_config_entries with block containing mixed entries" do
+      block = {:__block__, [],
+        [
+          {:config, [], [:haptic, :key1, :value1]},
+          {:other, [], []},
+          {:config, [], [:haptic, :key2, :value2]},
+          "comment"
+        ]}
+      
+      result = Haptic.Config.extract_config_entries(block)
+      assert {:key1, :value1} in result
+      assert {:key2, :value2} in result
+      assert length(result) == 2
+    end
+
+    test "extract_config_entries does not extract from nested blocks" do
+      nested = {:__block__, [],
+        [
+          {:__block__, [], [{:config, [], [:haptic, :nested, :value]}]}
+        ]}
+      
+      result = Haptic.Config.extract_config_entries(nested)
+      assert result == []
+    end
   end
 
   describe "format_other_entries/1 edge cases" do
     test "returns empty string for empty list" do
       assert Haptic.Config.format_other_entries([]) == ""
+    end
+
+    test "formats single entry correctly" do
+      entries = [{:telemetry_hooks, [Haptic.Telemetry.Hook1]}]
+      result = Haptic.Config.format_other_entries(entries)
+      assert result == "\nconfig :haptic, :telemetry_hooks, [Haptic.Telemetry.Hook1]"
+    end
+
+    test "formats multiple entries correctly" do
+      entries = [
+        {:telemetry_hooks, [Haptic.Telemetry.Hook1, Haptic.Telemetry.Hook2]},
+        {:sandbox_rules, "/path/to/rules"}
+      ]
+      result = Haptic.Config.format_other_entries(entries)
+      assert result == "\nconfig :haptic, :telemetry_hooks, [Haptic.Telemetry.Hook1, Haptic.Telemetry.Hook2]\n\nconfig :haptic, :sandbox_rules, \"/path/to/rules\""
+    end
+
+    test "handles entries with nil values" do
+      entries = [{:key_with_nil, nil}]
+      result = Haptic.Config.format_other_entries(entries)
+      assert result == "\nconfig :haptic, :key_with_nil, nil"
+    end
+
+    test "handles entries with empty list" do
+      entries = [{:empty_list, []}]
+      result = Haptic.Config.format_other_entries(entries)
+      assert result == "\nconfig :haptic, :empty_list, []"
+    end
+
+    test "handles entries with integer values" do
+      entries = [{:integer_key, 42}]
+      result = Haptic.Config.format_other_entries(entries)
+      assert result == "\nconfig :haptic, :integer_key, 42"
+    end
+
+    test "handles entries with string values containing special characters" do
+      entries = [{:special_string, "/path/with/special!chars"}]
+      result = Haptic.Config.format_other_entries(entries)
+      assert result == "\nconfig :haptic, :special_string, \"/path/with/special!chars\""
+    end
+
+    test "handles entries with boolean values" do
+      entries = [{:bool_key, true}, {:other_bool, false}]
+      result = Haptic.Config.format_other_entries(entries)
+      assert result == "\nconfig :haptic, :bool_key, true\n\nconfig :haptic, :other_bool, false"
+    end
+
+    test "format_other_entries with empty string value" do
+      entries = [{:empty_string, ""}]
+      result = Haptic.Config.format_other_entries(entries)
+      assert result == "\nconfig :haptic, :empty_string, \"\""
+    end
+  end
+
+  describe "persist_default_mode/1" do
+    setup do
+      config_path = Path.join(["config", "haptic.config.exs"])
+      original_content =
+        case File.read(config_path) do
+          {:ok, content} -> content
+          {:error, _} -> nil
+        end
+
+      on_exit(fn ->
+        if original_content do
+          File.write!(config_path, original_content)
+        else
+          File.rm(config_path)
+        end
+      end)
+
+      :ok
+    end
+
+    test "persists :delegate mode to config file" do
+      Haptic.Config.put(:default_mode, :delegate)
+
+      config_path = Path.join(["config", "haptic.config.exs"])
+      assert File.exists?(config_path)
+
+      content = File.read!(config_path)
+      assert content =~ "# Haptic persistent configuration"
+      assert content =~ "import Config"
+      assert content =~ "config :haptic, :default_mode, :delegate"
+    end
+
+    test "persists :babysit mode to config file" do
+      Haptic.Config.put(:default_mode, :babysit)
+
+      config_path = Path.join(["config", "haptic.config.exs"])
+      content = File.read!(config_path)
+
+      assert content =~ "config :haptic, :default_mode, :babysit"
+    end
+
+    test "persists :autonomous mode to config file" do
+      Haptic.Config.put(:default_mode, :autonomous)
+
+      config_path = Path.join(["config", "haptic.config.exs"])
+      content = File.read!(config_path)
+
+      assert content =~ "config :haptic, :default_mode, :autonomous"
+    end
+
+    test "preserves other entries when persisting default_mode" do
+      config_path = Path.join(["config", "haptic.config.exs"])
+      
+      File.write!(
+        config_path,
+        """
+        import Config
+
+        config :haptic, :sandbox_rules, "/path/to/rules"
+        """
+      )
+
+      Haptic.Config.put(:default_mode, :delegate)
+
+      content = File.read!(config_path)
+      assert content =~ "config :haptic, :default_mode, :delegate"
+      assert content =~ "config :haptic, :sandbox_rules, \"/path/to/rules\""
+    end
+
+    test "removes existing :default_mode entry and replaces with new value" do
+      config_path = Path.join(["config", "haptic.config.exs"])
+      
+      File.write!(
+        config_path,
+        """
+        import Config
+
+        config :haptic, :default_mode, :babysit
+        """
+      )
+
+      Haptic.Config.put(:default_mode, :autonomous)
+
+      content = File.read!(config_path)
+      assert content =~ "config :haptic, :default_mode, :autonomous"
+      refute content =~ ":babysit"
+    end
+  end
+
+  describe "persist_sandbox_base_dir/1" do
+    setup do
+      config_path = Path.join(["config", "haptic.config.exs"])
+      original_content =
+        case File.read(config_path) do
+          {:ok, content} -> content
+          {:error, _} -> nil
+        end
+
+      on_exit(fn ->
+        if original_content do
+          File.write!(config_path, original_content)
+        else
+          File.rm(config_path)
+        end
+      end)
+
+      :ok
+    end
+
+    test "persists sandbox_base_dir to config file" do
+      temp_dir = Path.join([System.tmp_dir(), "haptic_test_sandbox"])
+      Haptic.Config.put(:sandbox_base_dir, temp_dir)
+
+      config_path = Path.join(["config", "haptic.config.exs"])
+      assert File.exists?(config_path)
+
+      content = File.read!(config_path)
+      assert content =~ "# Haptic persistent configuration"
+      assert content =~ "import Config"
+      assert content =~ "config :haptic, :sandbox_base_dir, \"#{temp_dir}\""
+    end
+
+    test "preserves other entries when persisting sandbox_base_dir" do
+      config_path = Path.join(["config", "haptic.config.exs"])
+      
+      File.write!(
+        config_path,
+        """
+        import Config
+
+        config :haptic, :sandbox_rules, "/path/to/rules"
+        """
+      )
+
+      temp_dir = Path.join([System.tmp_dir(), "haptic_test_sandbox"])
+      Haptic.Config.put(:sandbox_base_dir, temp_dir)
+
+      content = File.read!(config_path)
+      assert content =~ "config :haptic, :sandbox_base_dir, \"#{temp_dir}\""
+      assert content =~ "config :haptic, :sandbox_rules, \"/path/to/rules\""
+    end
+
+    test "removes existing :sandbox_base_dir entry and replaces with new value" do
+      config_path = Path.join(["config", "haptic.config.exs"])
+      
+      File.write!(
+        config_path,
+        """
+        import Config
+
+        config :haptic, :sandbox_base_dir, "/old/path"
+        """
+      )
+
+      temp_dir = Path.join([System.tmp_dir(), "haptic_new_sandbox"])
+      Haptic.Config.put(:sandbox_base_dir, temp_dir)
+
+      content = File.read!(config_path)
+      assert content =~ "config :haptic, :sandbox_base_dir, \"#{temp_dir}\""
+      refute content =~ "/old/path"
     end
   end
 end
