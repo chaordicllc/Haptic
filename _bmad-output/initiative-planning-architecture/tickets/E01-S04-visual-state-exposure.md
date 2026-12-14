@@ -9,6 +9,7 @@ invariants: ["INV-2"]
 after: [3]
 hitl: false
 risk: low
+status: done
 ---
 
 # E01-S04: Visual State Exposure

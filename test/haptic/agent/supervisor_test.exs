@@ -213,7 +213,7 @@ defmodule Haptic.Agent.SupervisorTest do
   end
 
   describe "report_violation/2" do
-    test "reports violation and stops supervisor" do
+    test "returns ok in :delegate mode without stopping" do
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
 
       Process.flag(:trap_exit, true)
@@ -225,10 +225,12 @@ defmodule Haptic.Agent.SupervisorTest do
       context = %{agent_id: "agent-1", rule: "no_file_deletion", details: %{file: "important.ex"}}
       assert :ok == Supervisor.report_violation(pid, context)
 
-      assert_receive {:EXIT, ^pid, {:shutdown, :violation}}, 1000
+      refute_receive {:EXIT, ^pid, _}, 1000
+
+      GenServer.stop(pid)
     end
 
-    test "report_violation works with :babysit mode" do
+    test "returns ok in :babysit mode without stopping" do
       {:ok, pid} = Supervisor.start_link(%{mode: :babysit})
 
       Process.flag(:trap_exit, true)
@@ -237,10 +239,12 @@ defmodule Haptic.Agent.SupervisorTest do
       context = %{agent_id: "agent-2", rule: "rate_limit_exceeded"}
       assert :ok == Supervisor.report_violation(pid, context)
 
-      assert_receive {:EXIT, ^pid, {:shutdown, :violation}}, 1000
+      refute_receive {:EXIT, ^pid, _}, 1000
+
+      GenServer.stop(pid)
     end
 
-    test "report_violation works with :autonomous mode" do
+    test "stops supervisor in :autonomous mode" do
       {:ok, pid} = Supervisor.start_link(%{mode: :autonomous})
 
       Process.flag(:trap_exit, true)
@@ -252,14 +256,14 @@ defmodule Haptic.Agent.SupervisorTest do
       assert_receive {:EXIT, ^pid, {:shutdown, :violation}}, 1000
     end
 
-    test "report_violation includes full context in exit reason" do
-      {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
+    test "includes full context in report (autonomous mode)" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :autonomous})
 
       Process.flag(:trap_exit, true)
       Process.link(pid)
 
       context = %{
-        agent_id: "agent-1",
+        agent_id: "agent-4",
         rule: "no_file_deletion",
         details: %{file: "important.ex", action: :delete},
         timestamp: "2024-01-01T00:00:00Z"
@@ -881,9 +885,9 @@ defmodule Haptic.Agent.SupervisorTest do
     end
   end
 
-  describe "report_violation/2 - stops supervisor" do
-    test "stops supervisor with {:shutdown, :violation}" do
-      {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
+  describe "report_violation/2 - stops supervisor in autonomous mode" do
+    test "stops supervisor in :autonomous mode" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :autonomous})
       
       Process.flag(:trap_exit, true)
       Process.link(pid)
@@ -893,29 +897,35 @@ defmodule Haptic.Agent.SupervisorTest do
       
       assert_receive {:EXIT, ^pid, {:shutdown, :violation}}, 1000
     end
+  end
 
-    test "report_violation stops supervisor in :babysit mode" do
+  describe "report_violation/2 - delegates to human review in delegate/babysit" do
+    test "returns ok in :delegate mode without stopping" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
+      
+      Process.flag(:trap_exit, true)
+      Process.link(pid)
+      
+      context = %{agent_id: "agent-2", rule: "no_file_deletion", details: %{file: "important.ex"}}
+      assert :ok == Supervisor.report_violation(pid, context)
+      
+      refute_receive {:EXIT, ^pid, _}, 1000
+      
+      GenServer.stop(pid)
+    end
+
+    test "returns ok in :babysit mode without stopping" do
       {:ok, pid} = Supervisor.start_link(%{mode: :babysit})
       
       Process.flag(:trap_exit, true)
       Process.link(pid)
       
-      context = %{agent_id: "agent-2", rule: "rate_limit_exceeded"}
+      context = %{agent_id: "agent-3", rule: "rate_limit_exceeded"}
       assert :ok == Supervisor.report_violation(pid, context)
       
-      assert_receive {:EXIT, ^pid, {:shutdown, :violation}}, 1000
-    end
-
-    test "report_violation stops supervisor in :autonomous mode" do
-      {:ok, pid} = Supervisor.start_link(%{mode: :autonomous})
+      refute_receive {:EXIT, ^pid, _}, 1000
       
-      Process.flag(:trap_exit, true)
-      Process.link(pid)
-      
-      context = %{agent_id: "agent-3", rule: "unauthorized_resource_access"}
-      assert :ok == Supervisor.report_violation(pid, context)
-      
-      assert_receive {:EXIT, ^pid, {:shutdown, :violation}}, 1000
+      GenServer.stop(pid)
     end
   end
 

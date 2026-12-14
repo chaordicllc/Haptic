@@ -4,4 +4,4 @@
 
 import Config
 
-config :haptic, :default_mode, :babysit
+config :haptic, :default_mode, :delegate

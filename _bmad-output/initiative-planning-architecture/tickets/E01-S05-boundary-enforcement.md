@@ -9,6 +9,7 @@ invariants: ["INV-1", "INV-3"]
 after: [4]
 hitl: false
 risk: high
+status: done
 ---
 
 # E01-S05: Boundary Enforcement

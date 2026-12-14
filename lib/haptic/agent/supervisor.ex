@@ -42,6 +42,8 @@ defmodule Haptic.Agent.Supervisor do
   alias Haptic.Agent.State
   alias Haptic.Sandbox.PathValidator
 
+  require Logger
+
   # Client API
 
   @doc """
@@ -51,11 +53,15 @@ defmodule Haptic.Agent.Supervisor do
 
     - `:mode` - Initial execution mode (required if not in config, must be one of :babysit, :delegate, :autonomous)
     - `:sandbox_path` - Path to sandbox workspace (optional, will be created if not provided)
+    - `:visual_state` - Enable visual state endpoint (optional, default: false)
 
   ## Examples
 
       # Start with delegate mode
       {:ok, pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate})
+
+      # Start with visual state enabled
+      {:ok, pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate, visual_state: true})
 
       # Invalid mode fails fast
       {:error, {:invalid_mode, _}} = Haptic.Agent.Supervisor.start_link(%{mode: :invalid})
@@ -92,7 +98,9 @@ defmodule Haptic.Agent.Supervisor do
             path -> path
           end
 
-        GenServer.start_link(__MODULE__, %{mode: valid_mode, sandbox_path: sandbox_path})
+        visual_state = Map.get(config, :visual_state, false)
+
+        GenServer.start_link(__MODULE__, %{mode: valid_mode, sandbox_path: sandbox_path, visual_state: visual_state})
 
       {:error, _reason} ->
         {:error, Haptic.Error.new(:invalid_config, "Invalid execution mode", %{mode: config[:mode]})}
@@ -116,6 +124,24 @@ defmodule Haptic.Agent.Supervisor do
   """
   @spec get_state(pid()) :: State.t()
   def get_state(pid) do
+    GenServer.call(pid, :get_state)
+  end
+
+  @doc """
+  Gets the current agent state formatted for visual display.
+
+  Returns state with visual_state flag information.
+
+  ## Examples
+
+      iex> {:ok, pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate, visual_state: true})
+      iex> state = Haptic.Agent.Supervisor.get_state(pid)
+      iex> state.visual_state
+      true
+
+  """
+  @spec get_state_with_visual(pid()) :: State.t()
+  def get_state_with_visual(pid) do
     GenServer.call(pid, :get_state)
   end
 
@@ -165,7 +191,8 @@ defmodule Haptic.Agent.Supervisor do
              agent_status: atom(),
              goals: [State.goal()],
              decision_tree: [State.decision_node()],
-             sandbox_path: String.t() | nil
+             sandbox_path: String.t() | nil,
+             visual_state: boolean()
            }}
           | {:error, Haptic.Error.t()}
   def init(initial_state) do
@@ -179,7 +206,12 @@ defmodule Haptic.Agent.Supervisor do
             nil -> state
             path -> State.update(state, %{sandbox_path: path})
           end
-        {:ok, state_with_sandbox}
+        state_with_visual =
+          case initial_state[:visual_state] do
+            nil -> state_with_sandbox
+            visual -> State.update(state_with_sandbox, %{visual_state: visual})
+          end
+        {:ok, state_with_visual}
 
       {:error, _reason} ->
         {:error, Haptic.Error.new(:invalid_config, "Invalid execution mode", %{mode: initial_state[:mode]})}
@@ -212,7 +244,27 @@ defmodule Haptic.Agent.Supervisor do
           {:ok, content} -> {:reply, {:ok, content}, state}
           {:error, reason} -> {:reply, {:error, reason}, state}
         end
-      false -> {:reply, {:error, :sandbox_violation}, state}
+      false ->
+        violation_context = %{
+          path: path,
+          operation: :read,
+          agent_id: Map.get(state, :agent_id, "unknown"),
+          mode: state.mode
+        }
+        
+        _ = Haptic.Agent.SandboxBridge.report_violation(violation_context)
+        
+        case state.mode do
+          :autonomous ->
+            Logger.critical(
+              "Sandbox boundary violation in autonomous mode - stopping supervisor",
+              violation_context
+            )
+            {:stop, {:shutdown, :violation}, state}
+          
+          _ ->
+            {:reply, {:error, :sandbox_violation}, state}
+        end
     end
   end
 
@@ -224,7 +276,27 @@ defmodule Haptic.Agent.Supervisor do
           :ok -> {:reply, :ok, state}
           {:error, reason} -> {:reply, {:error, reason}, state}
         end
-      false -> {:reply, {:error, :sandbox_violation}, state}
+      false ->
+        violation_context = %{
+          path: path,
+          operation: :write,
+          agent_id: Map.get(state, :agent_id, "unknown"),
+          mode: state.mode
+        }
+        
+        _ = Haptic.Agent.SandboxBridge.report_violation(violation_context)
+        
+        case state.mode do
+          :autonomous ->
+            Logger.critical(
+              "Sandbox boundary violation in autonomous mode - stopping supervisor",
+              violation_context
+            )
+            {:stop, {:shutdown, :violation}, state}
+          
+          _ ->
+            {:reply, {:error, :sandbox_violation}, state}
+        end
     end
   end
 
@@ -242,9 +314,34 @@ defmodule Haptic.Agent.Supervisor do
   end
 
   @impl true
-  def handle_cast({:report_violation, _context}, state) do
-    # Report to sandbox manager, stop, request human review
-    {:stop, {:shutdown, :violation}, state}
+  def handle_cast({:report_violation, context}, state) do
+    timestamp = NaiveDateTime.utc_now()
+    violation_context = Map.put(context, :timestamp, timestamp)
+    
+    Logger.warning(
+      "Sandbox boundary violation reported to supervisor",
+      Map.merge(violation_context, %{
+        human_review_required: true,
+        recommendations: [
+          "Review the operation path for malicious intent",
+          "Verify agent authorization for this operation",
+          "Check for path traversal attempts",
+          "Assess potential security impact"
+        ]
+      })
+    )
+    
+    case state.mode do
+      :autonomous ->
+        Logger.critical(
+          "Sandbox boundary violation in autonomous mode - stopping supervisor",
+          violation_context
+        )
+        {:stop, {:shutdown, :violation}, state}
+      
+      _ ->
+        {:noreply, state}
+    end
   end
 
   @impl true
@@ -287,6 +384,8 @@ defmodule Haptic.Agent.Supervisor do
   Returns `{:ok, content}` if valid and file exists, `{:error, :sandbox_violation}` if path escapes sandbox,
   or `{:error, reason}` for file read errors.
 
+  In autonomous mode, the supervisor stops on sandbox violations.
+
   ## Examples
 
       iex> {:ok, pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
@@ -296,9 +395,15 @@ defmodule Haptic.Agent.Supervisor do
   """
   @spec read_file(pid(), String.t()) :: {:ok, String.t()} | {:error, :sandbox_violation} | {:error, atom()}
   def read_file(pid, path) do
-    case GenServer.call(pid, {:read_file, path}) do
-      {:ok, _} = result -> result
-      {:error, _} = result -> result
+    try do
+      case GenServer.call(pid, {:read_file, path}) do
+        {:ok, _} = result -> result
+        {:error, _} = result -> result
+      end
+    rescue
+      _ -> {:error, :sandbox_violation}
+    catch
+      :exit, _ -> {:error, :sandbox_violation}
     end
   end
 
@@ -310,6 +415,8 @@ defmodule Haptic.Agent.Supervisor do
   Returns `:ok` if valid and write succeeds, `{:error, :sandbox_violation}` if path escapes sandbox,
   or `{:error, reason}` for file write errors.
 
+  In autonomous mode, the supervisor stops on sandbox violations.
+
   ## Examples
 
       iex> {:ok, pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
@@ -319,9 +426,15 @@ defmodule Haptic.Agent.Supervisor do
   """
   @spec write_file(pid(), String.t(), String.t()) :: :ok | {:error, :sandbox_violation} | {:error, atom()}
   def write_file(pid, path, content) do
-    case GenServer.call(pid, {:write_file, path, content}) do
-      :ok = result -> result
-      {:error, _} = result -> result
+    try do
+      case GenServer.call(pid, {:write_file, path, content}) do
+        :ok = result -> result
+        {:error, _} = result -> result
+      end
+    rescue
+      _ -> {:error, :sandbox_violation}
+    catch
+      :exit, _ -> {:error, :sandbox_violation}
     end
   end
 

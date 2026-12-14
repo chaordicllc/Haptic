@@ -9,6 +9,7 @@ invariants: ["INV-1", "INV-3"]
 after: [2]
 hitl: false
 risk: medium
+status: done
 ---
 
 # E01-S03: Sandbox Management Integration
