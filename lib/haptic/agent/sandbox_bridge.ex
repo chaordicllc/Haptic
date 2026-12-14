@@ -34,22 +34,17 @@ defmodule Haptic.Agent.SandboxBridge do
   def report_violation(context) do
     timestamp = NaiveDateTime.utc_now()
     
-    violation_context = %{
-      path: Map.get(context, :path, "unknown"),
-      operation: Map.get(context, :operation, :unknown),
-      timestamp: timestamp,
-      agent_id: Map.get(context, :agent_id, "unknown"),
-      rule: Map.get(context, :rule, "sandbox_boundary"),
-      details: Map.get(context, :details, %{}),
-      human_review_required: true,
-      recommendations: [
-        "Review the operation path for malicious intent",
-        "Verify agent authorization for this operation",
-        "Check for path traversal attempts",
-        "Assess potential security impact"
-      ]
-    }
-    |> Map.merge(context)
+     violation_context = 
+       Map.merge(context, %{
+         timestamp: timestamp,
+         human_review_required: true,
+         recommendations: [
+           "Review the operation path for malicious intent",
+           "Verify agent authorization for this operation",
+           "Check for path traversal attempts",
+           "Assess potential security impact"
+         ]
+       })
     
     Logger.warning(
       "Sandbox boundary violation detected",

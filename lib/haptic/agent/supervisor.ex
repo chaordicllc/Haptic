@@ -83,24 +83,24 @@ defmodule Haptic.Agent.Supervisor do
 
     case mode do
       {:ok, valid_mode} ->
-        sandbox_path =
+        {agent_id, sandbox_path} =
           case config[:sandbox_path] do
             nil ->
-              # Create sandbox using git worktree
               agent_id = :erlang.unique_integer([:positive])
               repo_url = config[:repo_url] || "https://github.com/anomalyco/haptic.git"
+              sandbox_base = Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox")
               case Haptic.Sandbox.Manager.create("#{agent_id}", repo_url) do
-                {:ok, path} -> path
-                {:error, _} ->
-                  sandbox_base = Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox")
-                  Path.join(sandbox_base, "agent-#{agent_id}")
+                {:ok, path} -> {agent_id, path}
+                {:error, _} -> {agent_id, Path.join(sandbox_base, "agent-#{agent_id}")}
               end
-            path -> path
+            path ->
+              {nil, path}
           end
 
         visual_state = Map.get(config, :visual_state, false)
+        final_agent_id = agent_id || "unknown"
 
-        GenServer.start_link(__MODULE__, %{mode: valid_mode, sandbox_path: sandbox_path, visual_state: visual_state})
+        GenServer.start_link(__MODULE__, %{mode: valid_mode, sandbox_path: sandbox_path, visual_state: visual_state, agent_id: final_agent_id})
 
       {:error, _reason} ->
         {:error, Haptic.Error.new(:invalid_config, "Invalid execution mode", %{mode: config[:mode]})}
@@ -244,27 +244,8 @@ defmodule Haptic.Agent.Supervisor do
           {:ok, content} -> {:reply, {:ok, content}, state}
           {:error, reason} -> {:reply, {:error, reason}, state}
         end
-      false ->
-        violation_context = %{
-          path: path,
-          operation: :read,
-          agent_id: Map.get(state, :agent_id, "unknown"),
-          mode: state.mode
-        }
-        
-        _ = Haptic.Agent.SandboxBridge.report_violation(violation_context)
-        
-        case state.mode do
-          :autonomous ->
-            Logger.critical(
-              "Sandbox boundary violation in autonomous mode - stopping supervisor",
-              violation_context
-            )
-            {:stop, {:shutdown, :violation}, state}
-          
-          _ ->
-            {:reply, {:error, :sandbox_violation}, state}
-        end
+        false ->
+          handle_violation(state, path, :read)
     end
   end
 
@@ -276,27 +257,8 @@ defmodule Haptic.Agent.Supervisor do
           :ok -> {:reply, :ok, state}
           {:error, reason} -> {:reply, {:error, reason}, state}
         end
-      false ->
-        violation_context = %{
-          path: path,
-          operation: :write,
-          agent_id: Map.get(state, :agent_id, "unknown"),
-          mode: state.mode
-        }
-        
-        _ = Haptic.Agent.SandboxBridge.report_violation(violation_context)
-        
-        case state.mode do
-          :autonomous ->
-            Logger.critical(
-              "Sandbox boundary violation in autonomous mode - stopping supervisor",
-              violation_context
-            )
-            {:stop, {:shutdown, :violation}, state}
-          
-          _ ->
-            {:reply, {:error, :sandbox_violation}, state}
-        end
+        false ->
+          handle_violation(state, path, :write)
     end
   end
 
@@ -350,8 +312,31 @@ defmodule Haptic.Agent.Supervisor do
     {:noreply, new_state}
   end
 
-  defp validate_mode(mode) when mode in [:babysit, :delegate, :autonomous], do: {:ok, mode}
+   defp validate_mode(mode) when mode in [:babysit, :delegate, :autonomous], do: {:ok, mode}
   defp validate_mode(_), do: {:error, :invalid_mode}
+
+  defp handle_violation(state, path, operation) do
+    violation_context = %{
+      path: path,
+      operation: operation,
+      agent_id: state.agent_id,
+      mode: state.mode
+    }
+    
+    _ = Haptic.Agent.SandboxBridge.report_violation(violation_context)
+    
+    case state.mode do
+      :autonomous ->
+        Logger.critical(
+          "Sandbox boundary violation in autonomous mode - stopping supervisor",
+          violation_context
+        )
+        {:stop, {:shutdown, :violation}, state}
+      
+      _ ->
+        {:reply, {:error, :sandbox_violation}, state}
+    end
+  end
 
   @doc """
   Validates that a path is within the sandbox boundary.
@@ -395,15 +380,16 @@ defmodule Haptic.Agent.Supervisor do
   """
   @spec read_file(pid(), String.t()) :: {:ok, String.t()} | {:error, :sandbox_violation} | {:error, atom()}
   def read_file(pid, path) do
-    try do
-      case GenServer.call(pid, {:read_file, path}) do
-        {:ok, _} = result -> result
-        {:error, _} = result -> result
+    result =
+      try do
+        GenServer.call(pid, {:read_file, path})
+      catch
+        :exit, _ -> {:error, :sandbox_violation}
       end
-    rescue
-      _ -> {:error, :sandbox_violation}
-    catch
-      :exit, _ -> {:error, :sandbox_violation}
+
+    case result do
+      {:ok, _} -> result
+      {:error, _} -> result
     end
   end
 
@@ -426,15 +412,16 @@ defmodule Haptic.Agent.Supervisor do
   """
   @spec write_file(pid(), String.t(), String.t()) :: :ok | {:error, :sandbox_violation} | {:error, atom()}
   def write_file(pid, path, content) do
-    try do
-      case GenServer.call(pid, {:write_file, path, content}) do
-        :ok = result -> result
-        {:error, _} = result -> result
+    result =
+      try do
+        GenServer.call(pid, {:write_file, path, content})
+      catch
+        :exit, _ -> {:error, :sandbox_violation}
       end
-    rescue
-      _ -> {:error, :sandbox_violation}
-    catch
-      :exit, _ -> {:error, :sandbox_violation}
+
+    case result do
+      :ok -> result
+      {:error, _} -> result
     end
   end
 

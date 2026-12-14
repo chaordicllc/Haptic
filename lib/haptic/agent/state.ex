@@ -33,10 +33,11 @@ defmodule Haptic.Agent.State do
           goals: [goal()],
           decision_tree: [decision_node()],
           sandbox_path: String.t() | nil,
-          visual_state: boolean()
+          visual_state: boolean(),
+          agent_id: String.t()
         }
 
-  defstruct [:mode, :agent_status, :goals, :decision_tree, :sandbox_path, :visual_state]
+  defstruct [:mode, :agent_status, :goals, :decision_tree, :sandbox_path, :visual_state, :agent_id]
 
   @doc """
   Creates a new agent state with the given mode.
@@ -48,14 +49,15 @@ defmodule Haptic.Agent.State do
 
   """
   @spec new(Haptic.Agent.Modes.mode()) :: t()
-  def new(mode) do
+  def new(mode, agent_id \\ nil) do
     %__MODULE__{
       mode: mode,
       agent_status: :idle,
       goals: [],
       decision_tree: [],
       sandbox_path: nil,
-      visual_state: false
+      visual_state: false,
+      agent_id: agent_id
     }
   end
 

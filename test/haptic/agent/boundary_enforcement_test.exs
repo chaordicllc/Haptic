@@ -105,6 +105,7 @@ defmodule Haptic.Agent.BoundaryEnforcementTest do
       Process.flag(:trap_exit, true)
       Process.link(pid)
 
+      # Supervisor stops when handling the call - we expect the EXIT signal
       _ = Supervisor.read_file(pid, "/outside/sandbox/file.txt")
 
       assert_receive {:EXIT, ^pid, {:shutdown, :violation}}, 1000
@@ -165,6 +166,7 @@ defmodule Haptic.Agent.BoundaryEnforcementTest do
       Process.flag(:trap_exit, true)
       Process.link(pid)
 
+      # Wrapper returns :sandbox_violation, supervisor exits in autonomous mode
       _ = Supervisor.write_file(pid, "/outside/sandbox/file.txt", "content")
 
       assert_receive {:EXIT, ^pid, {:shutdown, :violation}}, 1000
@@ -269,7 +271,9 @@ defmodule Haptic.Agent.BoundaryEnforcementTest do
       Process.flag(:trap_exit, true)
       Process.link(pid)
 
+      # Supervisor stops when handling the call - we expect the EXIT signal
       _ = Supervisor.read_file(pid, "/outside/temp_dir/file.txt")
+
       assert_receive {:EXIT, ^pid, {:shutdown, :violation}}, 1000
     end
 
@@ -286,7 +290,9 @@ defmodule Haptic.Agent.BoundaryEnforcementTest do
       Process.flag(:trap_exit, true)
       Process.link(pid)
 
+      # Supervisor stops when handling the call - we expect the EXIT signal
       _ = Supervisor.write_file(pid, "/outside/temp_dir/file.txt", "content")
+
       assert_receive {:EXIT, ^pid, {:shutdown, :violation}}, 1000
     end
 

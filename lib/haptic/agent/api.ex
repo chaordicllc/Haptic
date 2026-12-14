@@ -215,19 +215,23 @@ defmodule Haptic.Agent.API do
             "q=0." <> _ -> 0.0
             "q=1" -> 1.0
             "q=1." <> _ -> 1.0
-            "q=" <> rest -> Float.parse(rest) |> elem(0)
+            "q=" <> rest ->
+              case Float.parse(rest) do
+                {value, _} when is_float(value) -> value
+                _ -> 0.0
+              end
           end
         {media_type, quality}
       end)
 
     html_idx = 
       Enum.find_index(parts, fn {media_type, _} ->
-        String.match?(media_type, ~r/text\/html|html/)
+        String.match?(media_type, ~r/^text\/html$/)
       end)
 
     json_idx = 
       Enum.find_index(parts, fn {media_type, _} ->
-        String.match?(media_type, ~r/application\/json|json|text\/json/)
+        String.match?(media_type, ~r/^application\/json$|^text\/json$/)
       end)
 
     html_quality = 
