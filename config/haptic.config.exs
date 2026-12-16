@@ -4,4 +4,4 @@
 
 import Config
 
-config :haptic, :default_mode, :delegate
+config :haptic, :default_mode, :autonomous

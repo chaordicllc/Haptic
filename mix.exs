@@ -32,7 +32,7 @@ defmodule Haptic.MixProject do
 
   def application do
     [
-      extra_applications: [:logger, :crypto],
+      extra_applications: [:logger, :crypto, :hackney],
       mod: {Haptic.Application, []}
     ]
   end

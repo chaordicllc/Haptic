@@ -9,6 +9,7 @@ invariants: ["INV-1", "INV-2"]
 after: []
 hitl: false
 risk: low
+status: done
 ---
 
 # E03-S01: Ollama Integration and Health Check
