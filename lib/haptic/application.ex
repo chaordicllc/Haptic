@@ -22,6 +22,9 @@ defmodule Haptic.Application do
 
   @impl true
   def start(_type, _args) do
+    # Start the stream registry first (needed by Inference Streamer)
+    {:ok, _} = Haptic.Inference.StreamRegistry.start_link([])
+    
     # Child processes are started manually via their respective modules
     # (Agent Supervisor in E01-S01, Memory in E04-S01, Tools in E05-S01)
     opts = [strategy: :one_for_one, name: Haptic.Supervisor]
