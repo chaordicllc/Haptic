@@ -24,6 +24,7 @@ defmodule Haptic.Inference.Ollama do
   @default_url "http://localhost:11434"
   @default_model "qwen3:latest"
   @default_timeout 2000
+  @health_endpoint "/api/tags"
 
   @type health_response :: %{
           models: list(%{String.t() => any()})
@@ -38,11 +39,32 @@ defmodule Haptic.Inference.Ollama do
   # Client API
 
   @doc """
-  Starts the Ollama supervisor process.
+  Starts the Ollama process.
+
+  ## Configuration Options
+
+    * `:name` - Process name (default: `Haptic.Inference.Ollama`)
+    * `:url` - Ollama API base URL (default: "http://localhost:11434")
+    * `:model` - Default model name (default: "qwen3:latest")
+    * `:timeout` - Health check timeout in ms (default: 2000)
+
+  ## Errors
+
+  Returns `{:error, reason}` if the process cannot be started.
 
   ## Examples
 
       iex> {:ok, pid} = Haptic.Inference.Ollama.start_link()
+      iex> Haptic.Inference.Ollama.get_model(pid)
+      "qwen3:latest"
+
+      iex> {:ok, pid} = Haptic.Inference.Ollama.start_link(
+      ...>   url: "http://localhost:11434",
+      ...>   model: "llama3:latest",
+      ...>   timeout: 5000
+      ...> )
+      iex> Haptic.Inference.Ollama.get_model(pid)
+      "llama3:latest"
 
   """
   def start_link(opts \\ []) do
@@ -59,14 +81,21 @@ defmodule Haptic.Inference.Ollama do
 
   Validates Ollama availability and returns available models.
 
-  Returns `{:ok, health_response}` on success,
-  or `{:error, %Haptic.Error{}}` on failure.
+  ## Errors
+
+  Returns `{:error, %Haptic.Error{}}` in the following cases:
+
+    * `:inference` - Connection to Ollama failed (timeout, network error, etc.)
+    * `:validation` - Health check returned non-200 status code
+    * `:inference` - Response body is not valid JSON
 
   ## Examples
 
+      iex> {:ok, _} = Haptic.Inference.Ollama.start_link()
       iex> Haptic.Inference.Ollama.health_check()
       {:ok, %{"models" => [%{"name" => "qwen3:latest"}]}}
 
+      iex> {:ok, pid} = Haptic.Inference.Ollama.start_link()
       iex> Haptic.Inference.Ollama.health_check(pid)
       {:ok, %{"models" => [...]}}
 
@@ -77,21 +106,27 @@ defmodule Haptic.Inference.Ollama do
     GenServer.call(__MODULE__, :health_check)
   end
 
-  def health_check(pid) when is_pid(pid) do
+  def health_check(pid) do
     GenServer.call(pid, :health_check)
   end
 
   @doc """
   Validates that the configured model is available in Ollama.
 
-  Returns `{:ok, model_name}` if model exists,
-  or `{:error, %Haptic.Error{}}` if model not found.
+  ## Errors
+
+  Returns `{:error, %Haptic.Error{}}` in the following cases:
+
+    * `:inference` - Connection to Ollama failed (timeout, network error, etc.)
+    * `:model_not_found` - Configured model is not available in Ollama
 
   ## Examples
 
+      iex> {:ok, _} = Haptic.Inference.Ollama.start_link()
       iex> Haptic.Inference.Ollama.validate_model()
       {:ok, "qwen3:latest"}
 
+      iex> {:ok, pid} = Haptic.Inference.Ollama.start_link()
       iex> Haptic.Inference.Ollama.validate_model(pid)
       {:ok, "qwen3:latest"}
 
@@ -102,18 +137,24 @@ defmodule Haptic.Inference.Ollama do
     GenServer.call(__MODULE__, :validate_model)
   end
 
-  def validate_model(pid) when is_pid(pid) do
+  def validate_model(pid) do
     GenServer.call(pid, :validate_model)
   end
 
   @doc """
   Gets the configured model name.
 
+  ## Errors
+
+  Returns `{:error, %Haptic.Error{}}` if the process is not running.
+
   ## Examples
 
+      iex> {:ok, _} = Haptic.Inference.Ollama.start_link()
       iex> Haptic.Inference.Ollama.get_model()
       "qwen3:latest"
 
+      iex> {:ok, pid} = Haptic.Inference.Ollama.start_link()
       iex> Haptic.Inference.Ollama.get_model(pid)
       "qwen3:latest"
 
@@ -124,7 +165,7 @@ defmodule Haptic.Inference.Ollama do
     GenServer.call(__MODULE__, :get_model)
   end
 
-  def get_model(pid) when is_pid(pid) do
+  def get_model(pid) do
     GenServer.call(pid, :get_model)
   end
 
@@ -156,15 +197,9 @@ defmodule Haptic.Inference.Ollama do
   # Internal helpers
 
   defp do_health_check(url, timeout_ms) do
-    case :hackney.get("#{url}/api/tags", [], [], timeout: timeout_ms) do
+    case :hackney.get("#{url}#{@health_endpoint}", [], [], timeout: timeout_ms) do
       {:ok, status_code, _headers, body} when status_code == 200 ->
-        case Jason.decode(body) do
-          {:ok, %{"models" => models}} ->
-            {:ok, %{"models" => models}}
-
-          _ ->
-            {:error, Haptic.Error.new(:inference, "Invalid health check response", %{url: url})}
-        end
+        parse_health_response(body, url)
 
       {:ok, status_code, _headers, body} ->
         {:error, Haptic.Error.new(:inference, "Health check failed", %{
@@ -178,6 +213,16 @@ defmodule Haptic.Inference.Ollama do
           url: url,
           reason: reason
         })}
+    end
+  end
+
+  defp parse_health_response(body, url) do
+    case Jason.decode(body) do
+      {:ok, %{"models" => models}} ->
+        {:ok, %{"models" => models}}
+
+      _ ->
+        {:error, Haptic.Error.new(:inference, "Invalid health check response", %{url: url})}
     end
   end
 
