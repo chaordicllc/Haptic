@@ -48,7 +48,7 @@ defmodule Haptic.Inference.StreamRegistry do
   """
   def whereis(stream_id) do
     case Registry.lookup(__MODULE__, stream_id) do
-      [{_test_pid, streamer_pid}] -> {:ok, streamer_pid}
+      [{_caller_pid, streamer_pid}] -> {:ok, streamer_pid}
       [] -> :error
     end
   end

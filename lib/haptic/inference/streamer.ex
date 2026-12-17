@@ -9,7 +9,7 @@ defmodule Haptic.Inference.Streamer do
 
     * `:stream_id` - Unique identifier for this stream (required)
     * `:buffer_size` - Maximum tokens to buffer (default: 100)
-    * `:timeout` - Client subscription timeout in ms (default: 5000)
+    * `:timeout` - GenServer call timeout in ms (default: 5000)
 
   ## Usage
 
@@ -41,11 +41,17 @@ defmodule Haptic.Inference.Streamer do
   @doc """
   Starts a streamer process.
 
+  ## Configuration
+
+    * `:stream_id` - Unique identifier for this stream (required)
+    * `:buffer_size` - Maximum tokens to buffer (default: 100)
+    * `:timeout` - GenServer call timeout in ms (default: 5000)
+
   ## Examples
 
       iex> {:ok, _} = Haptic.Inference.Streamer.start_link(stream_id: "agent-123")
       iex> Haptic.Inference.Streamer.get_stream_id(pid)
-      "agent-123"
+      {:ok, "agent-123"}
 
   """
   def start_link(opts) do
@@ -53,12 +59,9 @@ defmodule Haptic.Inference.Streamer do
     buffer_size = Keyword.get(opts, :buffer_size, @default_buffer_size)
     timeout_ms = Keyword.get(opts, :timeout, @default_timeout)
 
-    case GenServer.start_link(__MODULE__, {stream_id, buffer_size, timeout_ms}) do
-      {:ok, pid} ->
-        _ = Haptic.Inference.StreamRegistry.register(stream_id, pid)
-        {:ok, pid}
-      error -> error
-    end
+    {:ok, pid} = GenServer.start_link(__MODULE__, {stream_id, buffer_size, timeout_ms})
+    Haptic.Inference.StreamRegistry.register(stream_id, pid)
+    {:ok, pid}
   end
 
   @doc """
@@ -75,11 +78,9 @@ defmodule Haptic.Inference.Streamer do
 
   """
   def subscribe(stream_id, client_pid) when is_binary(stream_id) and is_pid(client_pid) do
-    with {:ok, pid} <- Haptic.Inference.StreamRegistry.whereis(stream_id) do
+    with_streamer(stream_id, fn pid ->
       GenServer.call(pid, {:subscribe, client_pid})
-    else
-      :error -> {:error, :stream_not_found}
-    end
+    end)
   end
 
   @doc """
@@ -93,11 +94,9 @@ defmodule Haptic.Inference.Streamer do
 
   """
   def unsubscribe(stream_id, client_pid) when is_binary(stream_id) and is_pid(client_pid) do
-    with {:ok, pid} <- Haptic.Inference.StreamRegistry.whereis(stream_id) do
+    with_streamer(stream_id, fn pid ->
       GenServer.call(pid, {:unsubscribe, client_pid})
-    else
-      :error -> {:error, :stream_not_found}
-    end
+    end)
   end
 
   @doc """
@@ -113,11 +112,9 @@ defmodule Haptic.Inference.Streamer do
 
   """
   def push_token(stream_id, token) when is_binary(stream_id) and is_binary(token) do
-    with {:ok, pid} <- Haptic.Inference.StreamRegistry.whereis(stream_id) do
+    with_streamer(stream_id, fn pid ->
       GenServer.cast(pid, {:push_token, token})
-    else
-      :error -> {:error, :stream_not_found}
-    end
+    end)
   end
 
   @doc """
@@ -127,7 +124,7 @@ defmodule Haptic.Inference.Streamer do
 
       iex> {:ok, _} = Haptic.Inference.Streamer.start_link(stream_id: "agent-123")
       iex> Haptic.Inference.Streamer.get_stream_id(pid)
-      "agent-123"
+      {:ok, "agent-123"}
 
   """
   @spec get_stream_id(pid()) :: {:ok, String.t()}
@@ -148,11 +145,9 @@ defmodule Haptic.Inference.Streamer do
   """
   @spec stats(String.t()) :: {:ok, map()} | {:error, :stream_not_found}
   def stats(stream_id) when is_binary(stream_id) do
-    with {:ok, pid} <- Haptic.Inference.StreamRegistry.whereis(stream_id) do
+    with_streamer(stream_id, fn pid ->
       GenServer.call(pid, :stats)
-    else
-      :error -> {:error, :stream_not_found}
-    end
+    end)
   end
 
   @doc """
@@ -165,12 +160,11 @@ defmodule Haptic.Inference.Streamer do
       0
 
   """
+  @spec subscriber_count(String.t()) :: pos_integer() | {:error, :stream_not_found}
   def subscriber_count(stream_id) when is_binary(stream_id) do
-    with {:ok, pid} <- Haptic.Inference.StreamRegistry.whereis(stream_id) do
+    with_streamer(stream_id, fn pid ->
       GenServer.call(pid, :subscriber_count)
-    else
-      :error -> {:error, :stream_not_found}
-    end
+    end)
   end
 
   @doc """
@@ -184,10 +178,16 @@ defmodule Haptic.Inference.Streamer do
 
   """
   def stop(stream_id) when is_binary(stream_id) do
-    with {:ok, pid} <- Haptic.Inference.StreamRegistry.whereis(stream_id) do
+    with_streamer(stream_id, fn pid ->
       Haptic.Inference.StreamRegistry.unregister(stream_id)
       GenServer.stop(pid)
-    else
+    end)
+  end
+
+  # Internal helper for streamer lookup
+  defp with_streamer(stream_id, fun) when is_binary(stream_id) and is_function(fun, 1) do
+    case Haptic.Inference.StreamRegistry.whereis(stream_id) do
+      {:ok, pid} -> fun.(pid)
       :error -> {:error, :stream_not_found}
     end
   end
@@ -200,7 +200,7 @@ defmodule Haptic.Inference.Streamer do
       buffer_size: buffer_size,
       timeout_ms: timeout_ms,
       subscribers: MapSet.new(),
-      buffer: [],
+      buffer: :queue.new(),
       stats: %{
         total_tokens: 0,
         total_subscribers: 0,
@@ -256,13 +256,15 @@ defmodule Haptic.Inference.Streamer do
   # Internal helpers
 
   defp add_to_buffer(buffer, message, max_size) do
-    new_buffer = buffer ++ [message]
-    if length(new_buffer) > max_size do
-      # Drop oldest token (FIFO)
-      IO.warn("Stream buffer overflow, dropping token for stream #{message.stream_id}")
-      tl(new_buffer)
+    updated = :queue.in(message, buffer)
+    if :queue.len(updated) > max_size do
+      case :queue.out(updated) do
+        {{:value, _removed}, rest} ->
+          IO.warn("Stream buffer overflow, dropping token for stream #{message.stream_id}")
+          rest
+      end
     else
-      new_buffer
+      updated
     end
   end
 
