@@ -1,4 +1,5 @@
 ---
+status: draft
 id: 18
 type: story
 title: State Persistence and Reconnection

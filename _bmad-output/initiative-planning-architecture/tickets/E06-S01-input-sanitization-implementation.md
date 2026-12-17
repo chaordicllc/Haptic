@@ -1,4 +1,5 @@
 ---
+status: draft
 id: 23
 type: story
 title: Input Sanitization Implementation

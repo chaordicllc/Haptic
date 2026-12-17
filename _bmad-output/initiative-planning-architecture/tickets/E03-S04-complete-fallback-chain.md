@@ -9,7 +9,7 @@ invariants: ["INV-4"]
 after: [13]
 hitl: false
 risk: medium
-status: pending
+status: draft
 ---
 
 # E03-S04: Complete Fallback Chain

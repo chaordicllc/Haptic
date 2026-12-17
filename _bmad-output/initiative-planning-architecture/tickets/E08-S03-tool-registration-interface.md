@@ -1,4 +1,5 @@
 ---
+status: draft
 id: 32
 type: story
 title: Tool Registration Interface

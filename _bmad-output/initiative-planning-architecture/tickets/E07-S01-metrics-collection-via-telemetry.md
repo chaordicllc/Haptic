@@ -1,4 +1,5 @@
 ---
+status: draft
 id: 27
 type: story
 title: Metrics Collection via Telemetry

@@ -1,4 +1,5 @@
 ---
+status: draft
 id: 29
 type: story
 title: Structured Logging with Context

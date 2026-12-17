@@ -1,4 +1,5 @@
 ---
+status: draft
 id: 28
 type: story
 title: Trace Logging Implementation

@@ -1,4 +1,5 @@
 ---
+status: draft
 id: 19
 type: story
 title: Tool Registry and Discovery

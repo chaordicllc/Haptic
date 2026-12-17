@@ -1,4 +1,5 @@
 ---
+status: draft
 id: 24
 type: story
 title: Command Injection Prevention

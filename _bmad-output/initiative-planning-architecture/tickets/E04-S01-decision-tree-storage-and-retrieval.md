@@ -1,4 +1,5 @@
 ---
+status: draft
 id: 15
 type: story
 title: Decision Tree Storage and Retrieval

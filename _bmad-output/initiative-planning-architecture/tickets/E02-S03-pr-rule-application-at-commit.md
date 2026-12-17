@@ -1,4 +1,5 @@
 ---
+status: draft
 id: 8
 type: story
 title: PR Rule Application at Commit

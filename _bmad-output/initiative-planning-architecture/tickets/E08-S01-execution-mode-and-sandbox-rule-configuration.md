@@ -1,4 +1,5 @@
 ---
+status: draft
 id: 30
 type: story
 title: Execution Mode and Sandbox Rule Configuration

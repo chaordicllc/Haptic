@@ -1,4 +1,5 @@
 ---
+status: draft
 id: 26
 type: story
 title: Sandbox Boundary Enforcement

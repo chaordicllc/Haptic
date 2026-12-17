@@ -1,4 +1,5 @@
 ---
+status: draft
 id: 25
 type: story
 title: Audit Trail Implementation

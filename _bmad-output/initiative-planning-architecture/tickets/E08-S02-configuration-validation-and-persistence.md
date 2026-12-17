@@ -1,4 +1,5 @@
 ---
+status: draft
 id: 31
 type: story
 title: Configuration Validation and Persistence

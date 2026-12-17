@@ -1,4 +1,5 @@
 ---
+status: draft
 id: 7
 type: story
 title: Sandbox Configuration and Rules
