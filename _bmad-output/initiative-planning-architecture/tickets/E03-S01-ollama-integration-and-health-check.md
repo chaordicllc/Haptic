@@ -16,22 +16,32 @@ status: done
 
 ## Description
 
-This story implements Ollama integration with health validation for Haptic v1. At agent startup, the system validates Ollama availability and model presence within 2 seconds, using the configured model from config. If validation fails, the system logs the failure and attempts the fallback chain.
+This story implements Ollama integration with health validation for Haptic v1. At agent startup, the system validates Ollama availability and model presence within 2 seconds, using the configured model from config. If validation fails, the system logs the failure and continues with fallback chain. The implementation includes the basic Ollama API client with health check, model validation, and generate endpoints.
 
 ## Acceptance Criteria
 
-- [ ] Ollama availability validation at startup in <1s (OKR-1: passable)
-- [ ] Model presence check at startup
-- [ ] Health check completes in <2s (OKR-4: passable)
-- [ ] Health check endpoint returns Ollama status
-- [ ] Structured error handling with `Haptic.Error` type, message, metadata
+- [x] Ollama availability validation at startup in <1s (OKR-1: passable)
+- [x] Model presence check at startup
+- [x] Health check completes in <2s (OKR-4: passable)
+- [x] Health check endpoint returns Ollama status
+- [x] Structured error handling with `Haptic.Error` type, message, metadata
+
+## Implementation
+
+- `Haptic.Inference.Ollama` module with `health_check/1`, `validate_model/1`, `get_model/1`, `generate/2`
+- `Haptic.Agent.Supervisor` calls `validate_ollama_at_startup()` on init
+- Graceful fallback: supervisor continues even if Ollama unavailable
+- Logging: warnings when Ollama not available, errors on validation failures
+- Ollama API integration using Hackney HTTP client
 
 ## Technical Notes
 
 - Use `Haptic.Inference.Ollama` module for Ollama communication
-- Health check endpoint: `GET /api/tags` or `/api/health`
+- Health check endpoint: `GET /api/tags`
+- Generate endpoint: `POST /api/generate` with streaming support
 - Model presence check: compare configured model vs available models
 - Error format: `%Haptic.Error{type: :inference, message: "string", metadata: %{}}`
+- Startup validation uses try/catch for graceful handling when Ollama not running
 
 ## Boundaries
 

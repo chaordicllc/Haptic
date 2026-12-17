@@ -9,6 +9,7 @@ invariants: ["INV-3"]
 after: [12]
 hitl: false
 risk: low
+status: pending
 ---
 
 # E03-S03: Confidence Scoring and Response Routing

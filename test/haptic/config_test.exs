@@ -582,4 +582,56 @@ defmodule Haptic.ConfigTest do
       refute content =~ "/old/path"
     end
   end
+
+  describe "parse_existing_config/1" do
+    test "parses valid config file content" do
+      content = """
+      import Config
+
+      config :haptic, :default_mode, :delegate
+      config :haptic, :sandbox_base_dir, "/tmp/sandbox"
+      """
+
+      result = Haptic.Config.parse_existing_config(content)
+      assert is_list(result)
+      assert {:default_mode, :delegate} in result
+      assert {:sandbox_base_dir, "/tmp/sandbox"} in result
+    end
+
+    test "returns empty list for invalid content" do
+      result = Haptic.Config.parse_existing_config("not valid elixir")
+      assert result == []
+    end
+  end
+
+  describe "extract_config_entries/1" do
+    test "extracts config entries from block" do
+      quoted = {:__block__, [], [
+        {:config, [], [:haptic, :default_mode, :delegate]},
+        {:config, [], [:haptic, :sandbox_base_dir, "/tmp"]}
+      ]}
+
+      result = Haptic.Config.extract_config_entries(quoted)
+      assert {:default_mode, :delegate} in result
+      assert {:sandbox_base_dir, "/tmp"} in result
+    end
+
+    test "extracts single config entry" do
+      quoted = {:config, [], [:haptic, :default_mode, :babysit]}
+
+      result = Haptic.Config.extract_config_entries(quoted)
+      assert result == [{:default_mode, :babysit}]
+    end
+
+    test "ignores non-config entries" do
+      quoted = {:__block__, [], [
+        {:config, [], [:haptic, :default_mode, :delegate]},
+        {:some_other, [], [:haptic, :key, :value]}
+      ]}
+
+      result = Haptic.Config.extract_config_entries(quoted)
+      assert {:default_mode, :delegate} in result
+      assert length(result) == 1
+    end
+  end
 end

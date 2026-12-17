@@ -40,6 +40,7 @@ defmodule Haptic.Agent.Supervisor do
   @type operation_type :: :read | :write | :execute
 
   alias Haptic.Agent.State
+  alias Haptic.Inference.Ollama
   alias Haptic.Sandbox.PathValidator
 
   require Logger
@@ -54,6 +55,14 @@ defmodule Haptic.Agent.Supervisor do
     - `:mode` - Initial execution mode (required if not in config, must be one of :babysit, :delegate, :autonomous)
     - `:sandbox_path` - Path to sandbox workspace (optional, will be created if not provided)
     - `:visual_state` - Enable visual state endpoint (optional, default: false)
+
+  ## Startup Validation
+
+  When started, the supervisor automatically validates:
+    - Ollama availability (health check)
+    - Configured model presence in Ollama
+
+  If validation fails, logs the error and continues (fallback chain handled at inference time).
 
   ## Examples
 
@@ -200,6 +209,9 @@ defmodule Haptic.Agent.Supervisor do
 
     case mode do
       {:ok, valid_mode} ->
+        # Validate Ollama availability at startup (E03-S01)
+        _ = validate_ollama_at_startup()
+
         state = State.new(valid_mode)
         state_with_sandbox =
           case initial_state[:sandbox_path] do
@@ -457,5 +469,34 @@ defmodule Haptic.Agent.Supervisor do
   def broadcast_mode_change(pid, mode) when mode in [:babysit, :delegate, :autonomous] do
     GenServer.cast(pid, {:broadcast_mode, mode})
     :ok
+  end
+
+  # Internal helpers (E03-S01: Startup validation)
+
+  defp validate_ollama_at_startup() do
+    # Ollama is optional at startup - inference will use fallback if Ollama unavailable
+    try do
+      case Ollama.validate_model() do
+        {:ok, model} ->
+          Logger.info("Ollama validation successful", %{model: model})
+
+        {:error, %Haptic.Error{type: :inference, message: message, metadata: metadata}} ->
+          Logger.error("Ollama health check failed at startup", Map.put(metadata, :message, message))
+          Logger.info("Continuing without Ollama - inference will use fallback chain")
+
+        {:error, %Haptic.Error{type: :model_not_found, message: message, metadata: metadata}} ->
+          Logger.error("Configured model not found in Ollama", Map.put(metadata, :message, message))
+          Logger.info("Continuing without Ollama - inference will use fallback chain")
+
+        {:error, error} ->
+          Logger.error("Unexpected Ollama validation error", %{error: inspect(error)})
+          Logger.info("Continuing without Ollama - inference will use fallback chain")
+      end
+    catch
+      :exit, {:noproc, _} ->
+        Logger.warning("Ollama process not running at startup - inference will use fallback chain")
+      _, _ ->
+        Logger.warning("Ollama not available at startup - inference will use fallback chain")
+    end
   end
 end
