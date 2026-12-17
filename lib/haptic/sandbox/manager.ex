@@ -23,6 +23,33 @@ defmodule Haptic.Sandbox.Manager do
 
   """
 
+  use GenServer
+
+  @type sandbox_info :: %{
+          path: String.t(),
+          branch: String.t(),
+          repo: String.t(),
+          created_at: non_neg_integer()
+        }
+
+  @type state :: %{sandboxes: %{String.t() => sandbox_info()}}
+
+  # Client API
+
+  @doc """
+  Starts the Sandbox Manager GenServer.
+
+  ## Examples
+
+      {:ok, pid} = Haptic.Sandbox.Manager.start_link([])
+
+  """
+  @spec start_link(keyword()) :: GenServer.on_start()
+  def start_link(opts \\ []) do
+    name = Keyword.get(opts, :name, __MODULE__)
+    GenServer.start_link(__MODULE__, [], name: name)
+  end
+
   @doc """
   Creates a sandbox workspace for an agent using git worktree.
 
@@ -39,21 +66,7 @@ defmodule Haptic.Sandbox.Manager do
   """
   @spec create(String.t(), String.t()) :: {:ok, String.t()} | {:error, String.t()}
   def create(agent_id, repo_path) do
-      sandbox_base = Path.expand(Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox"))
-      repo_path = Path.expand(repo_path)
-      timestamp = System.os_time(:second)
-    sandbox_path = Path.join([sandbox_base, "agent-#{agent_id}-#{timestamp}"])
-    branch = "haptic/agent-#{agent_id}-#{timestamp}"
-
-    case System.cmd("git", ["-C", repo_path, "worktree", "add", sandbox_path, "-b", branch]) do
-      {_, 0} ->
-        {:ok, sandbox_path}
-
-      {err, code} ->
-        {:error, "git worktree add failed: #{err} (exit: #{code})"}
-    end
-  rescue
-    _ -> {:error, "Failed to execute git worktree add"}
+    GenServer.call(__MODULE__, {:create, agent_id, repo_path}, :infinity)
   end
 
   @doc """
@@ -67,15 +80,7 @@ defmodule Haptic.Sandbox.Manager do
   """
   @spec get_path(String.t()) :: String.t()
   def get_path(agent_id) do
-    sandbox_base = Path.expand(Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox"))
-    pattern = Path.join([sandbox_base, "agent-#{agent_id}-*"])
-
-    case Path.wildcard(pattern) do
-      [path | _] -> path
-      [] -> raise("No sandbox found for agent: #{agent_id}")
-    end
-  rescue
-    _ -> raise("No sandbox found for agent: #{agent_id}")
+    GenServer.call(__MODULE__, {:get_path, agent_id})
   end
 
   @doc """
@@ -92,27 +97,21 @@ defmodule Haptic.Sandbox.Manager do
   """
   @spec delete(String.t()) :: :ok | {:error, String.t()}
   def delete(agent_id) do
-    sandbox_base = Path.expand(Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox"))
-    sandbox_path = Path.join([sandbox_base, "agent-#{agent_id}-*"])
+    GenServer.call(__MODULE__, {:delete, agent_id})
+  end
 
-    case Path.wildcard(sandbox_path) do
-      [] ->
-        {:error, "No sandbox found for agent: #{agent_id}"}
+  @doc """
+  Lists all active sandboxes.
 
-      [path | _] ->
-        case System.cmd("git", ["worktree", "prune"]) do
-          {_, 0} ->
-            case System.cmd("git", ["worktree", "remove", path]) do
-              {_, 0} -> :ok
-              {err, _} -> {:error, "git worktree remove failed: #{err}"}
-            end
+  ## Examples
 
-          {err, _} ->
-            {:error, "git worktree prune failed: #{err}"}
-        end
-    end
-  rescue
-    _ -> {:error, "Failed to execute git worktree remove"}
+      iex> Haptic.Sandbox.Manager.list()
+      [%{agent_id: "agent-123", path: "/tmp/haptic-sandbox/agent-123-1734105600", branch: "haptic/agent-123-1734105600"}]
+
+  """
+  @spec list() :: [map()]
+  def list do
+    GenServer.call(__MODULE__, :list)
   end
 
   @doc """
@@ -148,20 +147,179 @@ defmodule Haptic.Sandbox.Manager do
          expanded = Path.expand(path, "/"),
          true <- not symlink_outside?(expanded, sandbox_path),
          true <- String.starts_with?(expanded, sandbox_path <> "/") or expanded == sandbox_path do
-       true
-     else
-       _ -> false
-     end
+      true
+    else
+      _ -> false
+    end
+  end
+
+  # Server callbacks
+
+  @impl true
+  def init(_opts) do
+    {:ok, %{sandboxes: %{}}}
+  end
+
+  @impl true
+  def handle_call({:create, agent_id, repo_path}, _from, state) do
+    case do_create(agent_id, repo_path) do
+      {:ok, sandbox_path, branch, timestamp} ->
+        info = %{
+          path: sandbox_path,
+          branch: branch,
+          repo: repo_path,
+          created_at: timestamp
+        }
+        new_sandboxes = Map.put(state.sandboxes, agent_id, info)
+        {:reply, {:ok, sandbox_path}, %{state | sandboxes: new_sandboxes}}
+
+      {:error, _} = error ->
+        {:reply, error, state}
+    end
+  end
+
+  @impl true
+  def handle_call({:get_path, agent_id}, _from, state) do
+    case state.sandboxes[agent_id] do
+      nil ->
+        case find_sandbox_on_disk(agent_id) do
+          {:ok, path, branch, timestamp} ->
+            info = %{path: path, branch: branch, repo: "unknown", created_at: timestamp}
+            new_sandboxes = Map.put(state.sandboxes, agent_id, info)
+            {:reply, path, %{state | sandboxes: new_sandboxes}}
+
+          {:error, _} ->
+            {:reply, {:error, "No sandbox found for agent: #{agent_id}"}, state}
+        end
+
+      info ->
+        {:reply, info.path, state}
+    end
+  end
+
+  @impl true
+  def handle_call({:delete, agent_id}, _from, state) do
+    case state.sandboxes[agent_id] do
+      nil ->
+        case find_sandbox_on_disk(agent_id) do
+          {:ok, path, _branch, _timestamp} ->
+            case do_delete(path) do
+              :ok -> {:reply, :ok, state}
+              error -> {:reply, error, state}
+            end
+
+          {:error, _} ->
+            {:reply, {:error, "No sandbox found for agent: #{agent_id}"}, state}
+        end
+
+      info ->
+        case do_delete(info.path) do
+          :ok ->
+            new_sandboxes = Map.delete(state.sandboxes, agent_id)
+            {:reply, :ok, %{state | sandboxes: new_sandboxes}}
+
+          error ->
+            {:reply, error, state}
+        end
+    end
+  end
+
+  @impl true
+  def handle_call(:list, _from, state) do
+    entries =
+      Enum.map(state.sandboxes, fn {agent_id, info} ->
+        Map.merge(%{agent_id: agent_id}, info)
+      end)
+
+    {:reply, entries, state}
+  end
+
+  # Private helpers
+
+  defp do_create(agent_id, repo_path) do
+    sandbox_base =
+      Path.expand(
+        Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox")
+      )
+
+    repo_path = Path.expand(repo_path)
+    timestamp = System.os_time(:second)
+    sandbox_path = Path.join([sandbox_base, "agent-#{agent_id}-#{timestamp}"])
+    branch = "haptic/agent-#{agent_id}-#{timestamp}"
+
+    case System.cmd("git", ["-C", repo_path, "worktree", "add", sandbox_path, "-b", branch]) do
+      {_, 0} ->
+        {:ok, sandbox_path, branch, timestamp}
+
+      {err, code} ->
+        {:error, "git worktree add failed: #{err} (exit: #{code})"}
+    end
+  rescue
+    _ -> {:error, "Failed to execute git worktree add"}
+  end
+
+  defp do_delete(sandbox_path) do
+    case System.cmd("git", ["worktree", "prune"]) do
+      {_, 0} ->
+        case System.cmd("git", ["worktree", "remove", sandbox_path]) do
+          {_, 0} ->
+            :ok
+
+          {err, _} ->
+            {:error, "git worktree remove failed: #{err}"}
+        end
+
+      {err, _} ->
+        {:error, "git worktree prune failed: #{err}"}
+    end
+  rescue
+    _ -> {:error, "Failed to execute git worktree remove"}
+  end
+
+  defp find_sandbox_on_disk(agent_id) do
+    sandbox_base =
+      Path.expand(
+        Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox")
+      )
+
+    pattern = Path.join([sandbox_base, "agent-#{agent_id}-*"])
+
+    case Path.wildcard(pattern) do
+      [path | _] ->
+        timestamp = extract_timestamp(path)
+        branch = "haptic/agent-#{agent_id}-#{timestamp}"
+        {:ok, path, branch, timestamp}
+
+      [] ->
+        {:error, :not_found}
+    end
+  end
+
+  defp extract_timestamp(path) do
+    parts = String.split(path, "-")
+    List.last(parts)
+    |> case do
+      ts when is_binary(ts) ->
+        case Integer.parse(ts) do
+          {num, _} -> num
+          :error -> 0
+        end
+
+      _ ->
+        0
+    end
   end
 
   defp symlink_outside?(path, sandbox_path) do
     case :file.read_link(path) do
       {:ok, target} ->
-        absolute_target = if :erlang.is_list(target) and hd(target) == ?/ do
-          target
-        else
-          Path.join(Path.dirname(path), target)
-        end
+        absolute_target =
+          if :erlang.is_list(target) and hd(target) == ?/ do
+            target
+          else
+            Path.join(Path.dirname(path), target)
+          end
+
         expanded = Path.expand(absolute_target)
         not String.starts_with?(expanded, sandbox_path <> "/") and expanded != sandbox_path
 

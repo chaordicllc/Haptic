@@ -44,5 +44,9 @@ defmodule Haptic.Sandbox.PathValidatorTest do
     test "absolute vs relative path handling" do
       assert PathValidator.valid_within_sandbox?("/sandbox/agent/file.txt", "/sandbox/agent") == true
     end
+
+    test "rescue on invalid input that raises during expansion" do
+      assert PathValidator.valid_within_sandbox?("", "") == false
+    end
   end
 end

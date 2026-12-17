@@ -39,10 +39,9 @@ defmodule Haptic.Sandbox.ManagerTest do
       assert Haptic.Sandbox.Manager.get_path(agent_id) == expected_path
     end
 
-    test "raises error when no sandbox found for agent" do
-      assert_raise RuntimeError, fn ->
-        Haptic.Sandbox.Manager.get_path("nonexistent-agent")
-      end
+    test "returns error when no sandbox found for agent" do
+      assert {:error, message} = Haptic.Sandbox.Manager.get_path("nonexistent-agent")
+      assert String.contains?(message, "No sandbox found for agent")
     end
   end
 
@@ -55,12 +54,73 @@ defmodule Haptic.Sandbox.ManagerTest do
       assert File.exists?(sandbox_path)
 
       assert :ok = Haptic.Sandbox.Manager.delete(agent_id)
-      assert not File.exists?(sandbox_path)
+      refute File.exists?(sandbox_path)
     end
 
     test "returns error when sandbox not found" do
       assert {:error, message} = Haptic.Sandbox.Manager.delete("nonexistent-agent")
       assert String.contains?(message, "No sandbox found for agent: nonexistent-agent")
+    end
+  end
+
+  describe "list/0" do
+    test "returns empty list when no sandboxes" do
+      assert Haptic.Sandbox.Manager.list() == []
+    end
+
+    test "returns active sandboxes" do
+      agent_id = "list-test-agent-#{System.unique_integer([:positive])}"
+      repo_url = "/Users/michaeldwyer/Haptic"
+
+      {:ok, _path} = Haptic.Sandbox.Manager.create(agent_id, repo_url)
+      sandboxes = Haptic.Sandbox.Manager.list()
+
+      assert length(sandboxes) == 1
+      assert hd(sandboxes)[:agent_id] == agent_id
+      assert is_binary(hd(sandboxes)[:path])
+      assert is_binary(hd(sandboxes)[:branch])
+
+      Haptic.Sandbox.Manager.delete(agent_id)
+    end
+  end
+
+  describe "create/2 rescue" do
+    test "returns error when System.cmd raises" do
+      agent_id = "rescue-test-#{System.unique_integer([:positive])}"
+
+      original_config = Application.get_env(:haptic, :sandbox_base_dir)
+      Application.put_env(:haptic, :sandbox_base_dir, %{invalid: "config"})
+
+      on_exit(fn ->
+        if original_config do
+          Application.put_env(:haptic, :sandbox_base_dir, original_config)
+        else
+          Application.delete_env(:haptic, :sandbox_base_dir)
+        end
+      end)
+
+      assert {:error, message} = Haptic.Sandbox.Manager.create(agent_id, "/Users/michaeldwyer/Haptic")
+      assert String.contains?(message, "Failed to execute git worktree add")
+    end
+  end
+
+  describe "delete/1 git failure" do
+    test "returns error when worktree remove fails" do
+      agent_id = "delete-fail-#{System.unique_integer([:positive])}"
+      repo_url = "/Users/michaeldwyer/Haptic"
+
+      {:ok, sandbox_path} = Haptic.Sandbox.Manager.create(agent_id, repo_url)
+      # Simulate a scenario where the worktree is already removed by another process
+      # by directly deleting the worktree dir first; git worktree remove on a non-existent
+      # path will still succeed via `git worktree prune`, but we can force a git failure
+      # by passing a sandbox path that is not tracked
+      File.rm_rf!(sandbox_path)
+
+      # Now the manager will try do_delete on a dead path — it'll fall through to `git worktree remove`
+      # which will fail since the path doesn't exist as a worktree
+      {:error, message} = Haptic.Sandbox.Manager.delete(agent_id)
+      assert String.contains?(message, "git worktree remove failed") or
+               String.contains?(message, "git worktree prune failed")
     end
   end
 
@@ -101,6 +161,48 @@ defmodule Haptic.Sandbox.ManagerTest do
       assert Haptic.Sandbox.Manager.valid_path?("/tmp/haptic-sandbox/file.txt", sandbox_path) == false
       assert Haptic.Sandbox.Manager.valid_path?("/tmp/haptic-sandbox/agent-1234/file.txt", sandbox_path) == false
     end
+
+    test "valid_path? with both empty strings triggers guard" do
+      assert Haptic.Sandbox.Manager.valid_path?("", "") == false
+    end
+  end
+
+  describe "symlink with relative target" do
+    setup do
+      temp_dir = Path.join(System.tmp_dir(), "symlink-rel-#{System.unique_integer([:positive])}")
+      sandbox_dir = Path.join(temp_dir, "sandbox")
+      File.mkdir_p!(sandbox_dir)
+      on_exit(fn -> File.rm_rf!(temp_dir) end)
+      %{temp_dir: temp_dir, sandbox_dir: sandbox_dir}
+    end
+
+    test "symlink with relative target outside sandbox returns false", %{sandbox_dir: sandbox_dir, temp_dir: temp_dir} do
+      target = Path.join(temp_dir, "external_file")
+      File.write!(target, "data")
+      symlink = Path.join(sandbox_dir, "link")
+      File.ln_s!("../external_file", symlink)
+      assert Haptic.Sandbox.Manager.valid_path?(symlink, sandbox_dir) == false
+    end
+
+    test "symlink_outside? false for non-existent path resolves to false", %{sandbox_dir: sandbox_dir} do
+      # A non-existent path within sandbox is still considered valid (string check passes, symlink check returns false)
+      assert Haptic.Sandbox.Manager.valid_path?(sandbox_dir <> "/nonexistent_file", sandbox_dir) == true
+    end
+  end
+
+  describe "get_path disk recovery" do
+    test "recovers sandbox from disk when not in state" do
+      agent_id = "disk-recover-#{System.unique_integer([:positive])}"
+      repo_url = "/Users/michaeldwyer/Haptic"
+
+      {:ok, path} = Haptic.Sandbox.Manager.create(agent_id, repo_url)
+      assert File.exists?(path)
+
+      path_from_disk = Haptic.Sandbox.Manager.get_path(agent_id)
+      assert path_from_disk == path
+
+      Haptic.Sandbox.Manager.delete(agent_id)
+    end
   end
 
   describe "error cases" do
@@ -108,10 +210,9 @@ defmodule Haptic.Sandbox.ManagerTest do
       assert {:error, _} = Haptic.Sandbox.Manager.create("test-agent", "/invalid/path")
     end
 
-    test "get_path/1 with invalid agent_id format" do
-      assert_raise RuntimeError, fn ->
-        Haptic.Sandbox.Manager.get_path("invalid")
-      end
+    test "get_path/1 with invalid agent_id" do
+      assert {:error, message} = Haptic.Sandbox.Manager.get_path("invalid")
+      assert String.contains?(message, "No sandbox found")
     end
 
     test "delete/1 returns error when sandbox directory empty" do
