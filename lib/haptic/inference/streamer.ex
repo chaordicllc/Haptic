@@ -178,10 +178,18 @@ defmodule Haptic.Inference.Streamer do
 
   """
   def stop(stream_id) when is_binary(stream_id) do
-    with_streamer(stream_id, fn pid ->
-      Haptic.Inference.StreamRegistry.unregister(stream_id)
-      GenServer.stop(pid)
-    end)
+    case Haptic.Inference.StreamRegistry.whereis(stream_id) do
+      {:ok, pid} ->
+        Haptic.Inference.StreamRegistry.unregister(stream_id)
+        try do
+          GenServer.stop(pid, :normal, 5000)
+        catch
+          _, _ -> :ok
+        end
+
+      :error ->
+        :ok
+    end
   end
 
   # Internal helper for streamer lookup

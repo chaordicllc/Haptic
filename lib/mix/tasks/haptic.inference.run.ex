@@ -18,7 +18,7 @@ defmodule Mix.Tasks.Haptic.Inference.Run do
 
   ## Options
 
-    * `--model MODEL` - Ollama model to use (default: qwen3:latest)
+    * `--model MODEL` - Ollama model to use (default: mistral:7b)
     * `--stream-id ID` - Stream ID for the inference (default: auto-generated)
     * `--timeout MS` - Request timeout in ms (default: 5000)
 
@@ -37,11 +37,11 @@ defmodule Mix.Tasks.Haptic.Inference.Run do
   @aliases [m: :model, s: :stream_id, t: :timeout]
 
   def run(args) do
-    {_opts, parsed_args, _} = OptionParser.parse(args, switches: @switches, aliases: @aliases)
+    {opts, parsed_args, _} = OptionParser.parse(args, switches: @switches, aliases: @aliases)
 
     case parsed_args do
       [prompt] ->
-        do_run(prompt, _opts)
+        do_run(prompt, opts)
 
       [] ->
         Mix.shell().error("Error: Missing prompt argument")
@@ -55,10 +55,10 @@ defmodule Mix.Tasks.Haptic.Inference.Run do
     end
   end
 
-  defp do_run(prompt, _opts) do
-    model = "qwen3:latest"
-    stream_id = "inference-#{System.unique_integer([:positive])}"
-    timeout_ms = 5000
+  defp do_run(prompt, opts) do
+    model = Keyword.get(opts, :model, "mistral:7b")
+    stream_id = Keyword.get(opts, :stream_id, "inference-#{System.unique_integer([:positive])}")
+    timeout_ms = Keyword.get(opts, :timeout, 5000)
 
     # Start the application
     {:ok, _} = Application.ensure_all_started(:haptic)
@@ -67,7 +67,7 @@ defmodule Mix.Tasks.Haptic.Inference.Run do
     {:ok, _} = Haptic.Inference.Ollama.start_link(model: model, timeout: timeout_ms)
 
     # Start streaming
-    {:ok, streamer_pid} = Haptic.Inference.Ollama.stream_generate(prompt, stream_id: stream_id)
+    {:ok, _streamer_pid} = Haptic.Inference.Ollama.stream_generate(prompt, stream_id: stream_id)
 
     # Subscribe to receive tokens
     :ok = Haptic.Inference.Streamer.subscribe(stream_id, self())
@@ -81,15 +81,14 @@ defmodule Mix.Tasks.Haptic.Inference.Run do
 
   defp print_tokens(stream_id, count) do
     receive do
+      %{token: "", stream_id: ^stream_id} ->
+        Mix.shell().info("")
+
       %{token: token, stream_id: ^stream_id} ->
-        if token != "" do
-          Mix.shell().info(token, false)  # false = no newline
-        else
-          Mix.shell().info("")  # Final newline
-        end
+        IO.write(token)
         print_tokens(stream_id, count + 1)
     after
-      10000 ->
+      30000 ->
         Mix.shell().info("\n[Timeout waiting for tokens - stream may still be processing]")
     end
   end
