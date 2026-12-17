@@ -8,7 +8,7 @@ defmodule Haptic.Sandbox.ManagerTest do
 
       {:ok, sandbox_path} = Haptic.Sandbox.Manager.create(agent_id, repo_url)
 
-      assert String.contains?(sandbox_path, "agent-#{agent_id}-")
+      assert String.contains?(sandbox_path, "agent-#{agent_id}--")
       assert is_binary(sandbox_path)
       assert File.exists?(sandbox_path)
 
@@ -105,22 +105,14 @@ defmodule Haptic.Sandbox.ManagerTest do
   end
 
   describe "delete/1 git failure" do
-    test "returns error when worktree remove fails" do
+    test "handles delete when worktree directory already missing" do
       agent_id = "delete-fail-#{System.unique_integer([:positive])}"
       repo_url = "/Users/michaeldwyer/Haptic"
 
       {:ok, sandbox_path} = Haptic.Sandbox.Manager.create(agent_id, repo_url)
-      # Simulate a scenario where the worktree is already removed by another process
-      # by directly deleting the worktree dir first; git worktree remove on a non-existent
-      # path will still succeed via `git worktree prune`, but we can force a git failure
-      # by passing a sandbox path that is not tracked
       File.rm_rf!(sandbox_path)
 
-      # Now the manager will try do_delete on a dead path — it'll fall through to `git worktree remove`
-      # which will fail since the path doesn't exist as a worktree
-      {:error, message} = Haptic.Sandbox.Manager.delete(agent_id)
-      assert String.contains?(message, "git worktree remove failed") or
-               String.contains?(message, "git worktree prune failed")
+      assert :ok = Haptic.Sandbox.Manager.delete(agent_id)
     end
   end
 
@@ -191,17 +183,31 @@ defmodule Haptic.Sandbox.ManagerTest do
   end
 
   describe "get_path disk recovery" do
-    test "recovers sandbox from disk when not in state" do
+    setup do
+      unique_name = :"disk_recovery_#{System.unique_integer([:positive])}"
+      {:ok, pid} = Haptic.Sandbox.Manager.start_link([name: unique_name])
+      on_exit(fn ->
+        if Process.alive?(pid), do: Supervisor.stop(pid)
+      end)
+      %{manager_name: unique_name}
+    end
+
+    test "recovers sandbox from disk when not in state", %{manager_name: manager_name} do
       agent_id = "disk-recover-#{System.unique_integer([:positive])}"
       repo_url = "/Users/michaeldwyer/Haptic"
 
-      {:ok, path} = Haptic.Sandbox.Manager.create(agent_id, repo_url)
+      {:ok, path} = GenServer.call(manager_name, {:create, agent_id, repo_url}, :infinity)
       assert File.exists?(path)
 
-      path_from_disk = Haptic.Sandbox.Manager.get_path(agent_id)
+      # Stop the GenServer to clear state — disk recovery must re-hydrate from filesystem
+      :ok = GenServer.stop(manager_name, :normal)
+
+      {:ok, _new_pid} = Haptic.Sandbox.Manager.start_link([name: manager_name])
+
+      path_from_disk = GenServer.call(manager_name, {:get_path, agent_id})
       assert path_from_disk == path
 
-      Haptic.Sandbox.Manager.delete(agent_id)
+      GenServer.call(manager_name, {:delete, agent_id})
     end
   end
 

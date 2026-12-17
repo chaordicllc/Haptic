@@ -6,7 +6,7 @@ defmodule Haptic.Sandbox.Manager do
   This provides:
 
     - Complete filesystem isolation per agent
-    - Separate git branch per sandbox (`haptic/agent-{agent_id}-{timestamp}`)
+    - Separate git branch per sandbox (`haptic/agent-{agent_id}--{timestamp}`)
     - Easy cleanup with `git worktree remove`
     - Atomic sandbox lifecycle management
 
@@ -58,7 +58,7 @@ defmodule Haptic.Sandbox.Manager do
   ## Examples
 
       iex> Haptic.Sandbox.Manager.create("agent-123", "/path/to/local/repo")
-      {:ok, "/tmp/haptic-sandbox/agent-123-1734105600"}
+      {:ok, "/tmp/haptic-sandbox/agent-123--1734105600"}
 
       iex> Haptic.Sandbox.Manager.create("agent-123", "/path/to/repo")
       {:error, "git worktree add failed: ..."}
@@ -75,10 +75,10 @@ defmodule Haptic.Sandbox.Manager do
   ## Examples
 
       iex> Haptic.Sandbox.Manager.get_path("agent-123")
-      "/tmp/haptic-sandbox/agent-123-1734105600"
+      "/tmp/haptic-sandbox/agent-123--1734105600"
 
   """
-  @spec get_path(String.t()) :: String.t()
+  @spec get_path(String.t()) :: String.t() | {:error, String.t()}
   def get_path(agent_id) do
     GenServer.call(__MODULE__, {:get_path, agent_id})
   end
@@ -106,7 +106,7 @@ defmodule Haptic.Sandbox.Manager do
   ## Examples
 
       iex> Haptic.Sandbox.Manager.list()
-      [%{agent_id: "agent-123", path: "/tmp/haptic-sandbox/agent-123-1734105600", branch: "haptic/agent-123-1734105600"}]
+      [%{agent_id: "agent-123", path: "/tmp/haptic-sandbox/agent-123--1734105600", branch: "haptic/agent-123--1734105600"}]
 
   """
   @spec list() :: [map()]
@@ -244,8 +244,9 @@ defmodule Haptic.Sandbox.Manager do
 
     repo_path = Path.expand(repo_path)
     timestamp = System.os_time(:second)
-    sandbox_path = Path.join([sandbox_base, "agent-#{agent_id}-#{timestamp}"])
-    branch = "haptic/agent-#{agent_id}-#{timestamp}"
+    safe_id = sanitize_agent_id(agent_id)
+    sandbox_path = Path.join([sandbox_base, "agent-#{safe_id}--#{timestamp}"])
+    branch = "haptic/agent-#{safe_id}--#{timestamp}"
 
     case System.cmd("git", ["-C", repo_path, "worktree", "add", sandbox_path, "-b", branch]) do
       {_, 0} ->
@@ -259,18 +260,13 @@ defmodule Haptic.Sandbox.Manager do
   end
 
   defp do_delete(sandbox_path) do
-    case System.cmd("git", ["worktree", "prune"]) do
+    case System.cmd("git", ["worktree", "remove", sandbox_path]) do
       {_, 0} ->
-        case System.cmd("git", ["worktree", "remove", sandbox_path]) do
-          {_, 0} ->
-            :ok
-
-          {err, _} ->
-            {:error, "git worktree remove failed: #{err}"}
-        end
+        System.cmd("git", ["worktree", "prune"])
+        :ok
 
       {err, _} ->
-        {:error, "git worktree prune failed: #{err}"}
+        {:error, "git worktree remove failed: #{err}"}
     end
   rescue
     _ -> {:error, "Failed to execute git worktree remove"}
@@ -282,12 +278,13 @@ defmodule Haptic.Sandbox.Manager do
         Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox")
       )
 
-    pattern = Path.join([sandbox_base, "agent-#{agent_id}-*"])
+    safe_id = sanitize_agent_id(agent_id)
+    pattern = Path.join([sandbox_base, "agent-#{safe_id}--*"])
 
     case Path.wildcard(pattern) do
       [path | _] ->
         timestamp = extract_timestamp(path)
-        branch = "haptic/agent-#{agent_id}-#{timestamp}"
+        branch = "haptic/agent-#{safe_id}--#{timestamp}"
         {:ok, path, branch, timestamp}
 
       [] ->
@@ -295,18 +292,17 @@ defmodule Haptic.Sandbox.Manager do
     end
   end
 
-  defp extract_timestamp(path) do
-    parts = String.split(path, "-")
-    List.last(parts)
-    |> case do
-      ts when is_binary(ts) ->
-        case Integer.parse(ts) do
-          {num, _} -> num
-          :error -> 0
-        end
+  defp sanitize_agent_id(id) do
+    String.replace(id, ~r/[^a-zA-Z0-9_.-]/, "_")
+  end
 
-      _ ->
-        0
+  defp extract_timestamp(path) do
+    parts = String.split(path, "--")
+    ts = List.last(parts)
+
+    case Integer.parse(ts) do
+      {num, _} -> num
+      :error -> 0
     end
   end
 
