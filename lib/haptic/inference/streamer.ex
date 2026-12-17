@@ -200,7 +200,7 @@ defmodule Haptic.Inference.Streamer do
       buffer_size: buffer_size,
       timeout_ms: timeout_ms,
       subscribers: MapSet.new(),
-      buffer: :queue.new(),
+      buffer: [],
       stats: %{
         total_tokens: 0,
         total_subscribers: 0,
@@ -256,16 +256,7 @@ defmodule Haptic.Inference.Streamer do
   # Internal helpers
 
   defp add_to_buffer(buffer, message, max_size) do
-    updated = :queue.in(message, buffer)
-    if :queue.len(updated) > max_size do
-      case :queue.out(updated) do
-        {{:value, _removed}, rest} ->
-          IO.warn("Stream buffer overflow, dropping token for stream #{message.stream_id}")
-          rest
-      end
-    else
-      updated
-    end
+    [message | buffer] |> Enum.take(-max_size)
   end
 
   defp broadcast_to_subscribers(subscribers, message) do
