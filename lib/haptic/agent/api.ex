@@ -208,16 +208,19 @@ defmodule Haptic.Agent.API do
         media_type = List.first(parts_list)
         quality = 
           parts_list
-          |> Enum.find(fn p -> String.starts_with?(p, "q=") end)
+          |> Enum.find(fn p -> String.starts_with?(String.trim(p), "q=") end)
           |> case do
             nil -> 1.0
-            "q=0" -> 0.0
-            "q=0." <> _ -> 0.0
-            "q=1" -> 1.0
-            "q=1." <> _ -> 1.0
-            "q=" <> rest ->
-              case Float.parse(rest) do
-                {value, _} when is_float(value) -> value
+            q ->
+              trimmed = String.trim(q)
+              case trimmed do
+                "q=0" -> 0.0
+                "q=1" -> 1.0
+                "q=" <> rest ->
+                  case Float.parse(rest) do
+                    {value, _} when is_float(value) -> value
+                    _ -> 0.0
+                  end
                 _ -> 0.0
               end
           end

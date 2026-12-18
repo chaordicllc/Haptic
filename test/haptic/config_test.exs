@@ -59,7 +59,7 @@ defmodule Haptic.ConfigTest do
       assert {:error, "Configuration key not supported"} = result
     end
 
-    test "returns error for :sandbox_rules key" do
+    test "returns error for :sandbox_rules with non-list value" do
       result = Haptic.Config.put(:sandbox_rules, "/path/to/rules")
       assert {:error, "Configuration key not supported"} = result
     end
@@ -509,7 +509,7 @@ defmodule Haptic.ConfigTest do
     end
   end
 
-  describe "persist_sandbox_base_dir/1" do
+describe "persist_sandbox_base_dir/1" do
     setup do
       config_path = Path.join(["config", "haptic.config.exs"])
       original_content =
@@ -544,7 +544,7 @@ defmodule Haptic.ConfigTest do
 
     test "preserves other entries when persisting sandbox_base_dir" do
       config_path = Path.join(["config", "haptic.config.exs"])
-      
+
       File.write!(
         config_path,
         """
@@ -564,7 +564,7 @@ defmodule Haptic.ConfigTest do
 
     test "removes existing :sandbox_base_dir entry and replaces with new value" do
       config_path = Path.join(["config", "haptic.config.exs"])
-      
+
       File.write!(
         config_path,
         """
@@ -580,6 +580,60 @@ defmodule Haptic.ConfigTest do
       content = File.read!(config_path)
       assert content =~ "config :haptic, :sandbox_base_dir, \"#{temp_dir}\""
       refute content =~ "/old/path"
+    end
+  end
+
+  describe "put/2 and persist for sandbox_rules" do
+    setup do
+      config_path = Path.join(["config", "haptic.config.exs"])
+      original_content =
+        case File.read(config_path) do
+          {:ok, content} -> content
+          {:error, _} -> nil
+        end
+
+      on_exit(fn ->
+        if original_content do
+          File.write!(config_path, original_content)
+        else
+          File.rm(config_path)
+        end
+        Application.delete_env(:haptic, :sandbox_rules)
+      end)
+
+      :ok
+    end
+
+    test "persists sandbox_rules to config file" do
+      assert :ok = Haptic.Config.put(:sandbox_rules, [max_commits_per_pr: 10])
+      assert Application.get_env(:haptic, :sandbox_rules) == [max_commits_per_pr: 10]
+
+      content = File.read!(Path.join(["config", "haptic.config.exs"]))
+      assert content =~ "config :haptic, :sandbox_rules"
+      assert content =~ "max_commits_per_pr: 10"
+    end
+
+    test "persists multiple sandbox rules to config file" do
+      rules = [max_commits_per_pr: 10, max_file_count: 100]
+      assert :ok = Haptic.Config.put(:sandbox_rules, rules)
+
+      content = File.read!(Path.join(["config", "haptic.config.exs"]))
+      assert content =~ "max_commits_per_pr: 10"
+      assert content =~ "max_file_count: 100"
+    end
+
+    test "preserves :default_mode when persisting :sandbox_rules" do
+      Haptic.Config.put(:default_mode, :babysit)
+      Haptic.Config.put(:sandbox_rules, [max_commits_per_pr: 5])
+
+      content = File.read!(Path.join(["config", "haptic.config.exs"]))
+      assert content =~ "config :haptic, :default_mode, :babysit"
+      assert content =~ "config :haptic, :sandbox_rules"
+    end
+
+    test "returns error for non-list sandbox_rules value" do
+      result = Haptic.Config.put(:sandbox_rules, "not_a_list")
+      assert {:error, "Configuration key not supported"} = result
     end
   end
 

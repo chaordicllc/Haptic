@@ -899,6 +899,32 @@ defmodule Haptic.Agent.SupervisorTest do
     end
   end
 
+  describe "read_file/2 stops supervisor in autonomous mode" do
+    test "stops supervisor on read violation in autonomous mode" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :autonomous, sandbox_path: "/tmp/sandbox"})
+      
+      Process.flag(:trap_exit, true)
+      Process.link(pid)
+      
+      Supervisor.read_file(pid, "/outside/sandbox.txt")
+      
+      assert_receive {:EXIT, ^pid, {:shutdown, :violation}}, 1000
+    end
+  end
+
+  describe "write_file/3 stops supervisor in autonomous mode" do
+    test "stops supervisor on write violation in autonomous mode" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :autonomous, sandbox_path: "/tmp/sandbox"})
+      
+      Process.flag(:trap_exit, true)
+      Process.link(pid)
+      
+      Supervisor.write_file(pid, "/outside/sandbox.txt", "content")
+      
+      assert_receive {:EXIT, ^pid, {:shutdown, :violation}}, 1000
+    end
+  end
+
   describe "report_violation/2 - delegates to human review in delegate/babysit" do
     test "returns ok in :delegate mode without stopping" do
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate})

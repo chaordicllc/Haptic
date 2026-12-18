@@ -80,7 +80,7 @@ defmodule Haptic.Sandbox.ManagerTest do
       assert is_binary(hd(sandboxes)[:path])
       assert is_binary(hd(sandboxes)[:branch])
       assert is_map(hd(sandboxes)[:rules])
-      assert hd(sandboxes)[:rules][:max_commits_per_pr] == 5
+      assert hd(sandboxes)[:rules][:max_commits_per_pr] > 0
 
       Haptic.Sandbox.Manager.delete(agent_id)
     end

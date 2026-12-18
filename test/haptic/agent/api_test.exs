@@ -319,6 +319,96 @@ defmodule Haptic.Agent.APITest do
       assert content_type == "text/html; charset=utf-8"
       assert String.starts_with?(content, "<!DOCTYPE html>")
     end
+
+    test "returns JSON when only html has quality 0" do
+      state = %State{
+        mode: :delegate,
+        agent_status: :idle,
+        goals: [],
+        decision_tree: [],
+        sandbox_path: nil,
+        visual_state: false
+      }
+
+      {content_type, _} = API.format_for_response(state, "text/html; q=0, application/json; q=1")
+
+      assert content_type == "application/json"
+    end
+
+    test "returns HTML when first listed and qualities equal" do
+      state = %State{
+        mode: :delegate,
+        agent_status: :idle,
+        goals: [],
+        decision_tree: [],
+        sandbox_path: nil,
+        visual_state: false
+      }
+
+      {content_type, _} = API.format_for_response(state, "text/html; q=0.5, application/json; q=0.5")
+
+      assert content_type == "text/html; charset=utf-8"
+    end
+
+    test "returns JSON when HTML is missing and JSON has q=0" do
+      state = %State{
+        mode: :delegate,
+        agent_status: :idle,
+        goals: [],
+        decision_tree: [],
+        sandbox_path: nil,
+        visual_state: false
+      }
+
+      {content_type, _} = API.format_for_response(state, "application/json; q=0")
+
+      assert content_type == "application/json"
+    end
+
+    test "returns JSON when accept header is nil" do
+      state = %State{
+        mode: :delegate,
+        agent_status: :idle,
+        goals: [],
+        decision_tree: [],
+        sandbox_path: nil,
+        visual_state: false
+      }
+
+      {content_type, _} = API.format_for_response(state, nil)
+
+      assert content_type == "application/json"
+    end
+
+    test "returns HTML with quality parsing edge cases" do
+      state = %State{
+        mode: :delegate,
+        agent_status: :idle,
+        goals: [],
+        decision_tree: [],
+        sandbox_path: nil,
+        visual_state: false
+      }
+
+      {content_type, _} = API.format_for_response(state, "text/html; q=1, application/json; q=0.5")
+
+      assert content_type == "text/html; charset=utf-8"
+    end
+
+    test "returns JSON with text/json accept header" do
+      state = %State{
+        mode: :delegate,
+        agent_status: :idle,
+        goals: [],
+        decision_tree: [],
+        sandbox_path: nil,
+        visual_state: false
+      }
+
+      {content_type, _} = API.format_for_response(state, "text/json")
+
+      assert content_type == "application/json"
+    end
   end
 
   describe "integration with Agent Supervisor" do

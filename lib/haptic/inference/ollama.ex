@@ -240,7 +240,8 @@ defmodule Haptic.Inference.Ollama do
     end)
   end
 
-  defp process_ndjson_body(response_body, stream_id) do
+  @doc false
+  def process_ndjson_body(response_body, stream_id) do
     response_body
     |> String.split("\n")
     |> Enum.map(&String.trim/1)
