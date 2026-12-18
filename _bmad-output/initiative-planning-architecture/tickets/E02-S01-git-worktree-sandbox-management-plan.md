@@ -3,7 +3,7 @@ title: 'Git Worktree Sandbox Management'
 type: feature
 ticket: 'E02-S01-git-worktree-sandbox-management'
 created: '2026-12-16'
-status: in-progress
+status: built
 baseline_revision: 'fd267432124b435bc48ea1366c96bd6bb49ed37a680d29f720e46a5fe6c07f4c'
 route: oneshot
 route_source: auto

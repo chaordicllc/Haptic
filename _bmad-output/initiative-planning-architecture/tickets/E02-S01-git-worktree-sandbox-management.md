@@ -1,5 +1,5 @@
 ---
-status: draft
+status: built
 id: 6
 type: story
 title: Git Worktree Sandbox Management
