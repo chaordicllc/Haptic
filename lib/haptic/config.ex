@@ -8,7 +8,7 @@ defmodule Haptic.Config do
 
     - `:default_mode` - Default execution mode for new agents (:babysit, :delegate, :autonomous)
     - `:sandbox_base_dir` - Base directory for sandbox worktrees (default: temp dir)
-    - `:sandbox_rules` - Path to sandbox rule definitions (E02-S03)
+    - `:sandbox_rules` - Sandbox rule thresholds (max_commits_per_pr, max_changeset_size_mb, max_file_count, max_age_minutes, file_patterns_to_include, file_patterns_to_skip, tool_categories_requiring_pr)
     - `:telemetry_hooks` - List of telemetry hook modules (E07-S01)
 
   ## Examples
@@ -75,6 +75,17 @@ defmodule Haptic.Config do
     case persist_sandbox_base_dir(value) do
       :ok ->
         Application.put_env(:haptic, :sandbox_base_dir, value)
+        :ok
+
+      {:error, reason} ->
+        {:error, "Failed to persist config: #{reason}"}
+    end
+  end
+
+  def put(:sandbox_rules, value) when is_list(value) do
+    case persist_sandbox_rules(value) do
+      :ok ->
+        Application.put_env(:haptic, :sandbox_rules, value)
         :ok
 
       {:error, reason} ->
@@ -165,6 +176,50 @@ defmodule Haptic.Config do
 
       config :haptic, :sandbox_base_dir, "#{value}"
       """ <> format_other_entries(filtered_entries)
+
+    case File.write(config_path, content) do
+      :ok -> :ok
+      {:error, reason} -> {:error, inspect(reason)}
+    end
+  end
+
+  @doc false
+  def persist_sandbox_rules(value) when is_list(value) do
+    config_path = Path.join(["config", "haptic.config.exs"])
+
+    existing_content =
+      case File.read(config_path) do
+        {:ok, content} -> content
+        {:error, _} -> ""
+      end
+
+    other_entries = parse_existing_config(existing_content)
+
+    filtered_entries =
+      Enum.reject(other_entries, fn
+        {:default_mode, _} -> true
+        {:sandbox_rules, _} -> true
+        _ -> false
+      end)
+
+    default_mode =
+      case Keyword.get(other_entries, :default_mode) do
+        nil -> :delegate
+        val -> val
+      end
+
+    content =
+      """
+      # Haptic persistent configuration
+      # Managed by mix haptic.config.* tasks
+      # Only the :default_mode and :sandbox_rules entries will be updated; other configuration entries are preserved
+
+      import Config
+
+      config :haptic, :default_mode, #{inspect(default_mode)}
+      """ <>
+      format_other_entries(filtered_entries) <>
+      "\nconfig :haptic, :sandbox_rules, #{inspect(value)}"
 
     case File.write(config_path, content) do
       :ok -> :ok

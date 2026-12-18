@@ -29,7 +29,8 @@ defmodule Haptic.Sandbox.Manager do
           path: String.t(),
           branch: String.t(),
           repo: String.t(),
-          created_at: non_neg_integer()
+          created_at: non_neg_integer(),
+          rules: map()
         }
 
   @type state :: %{sandboxes: %{String.t() => sandbox_info()}}
@@ -163,12 +164,13 @@ defmodule Haptic.Sandbox.Manager do
   @impl true
   def handle_call({:create, agent_id, repo_path}, _from, state) do
     case do_create(agent_id, repo_path) do
-      {:ok, sandbox_path, branch, timestamp} ->
+      {:ok, sandbox_path, branch, timestamp, rules} ->
         info = %{
           path: sandbox_path,
           branch: branch,
           repo: repo_path,
-          created_at: timestamp
+          created_at: timestamp,
+          rules: rules
         }
         new_sandboxes = Map.put(state.sandboxes, agent_id, info)
         {:reply, {:ok, sandbox_path}, %{state | sandboxes: new_sandboxes}}
@@ -184,7 +186,7 @@ defmodule Haptic.Sandbox.Manager do
       nil ->
         case find_sandbox_on_disk(agent_id) do
           {:ok, path, branch, timestamp} ->
-            info = %{path: path, branch: branch, repo: "unknown", created_at: timestamp}
+            info = %{path: path, branch: branch, repo: "unknown", created_at: timestamp, rules: Haptic.Sandbox.Rules.new() |> Map.from_struct()}
             new_sandboxes = Map.put(state.sandboxes, agent_id, info)
             {:reply, path, %{state | sandboxes: new_sandboxes}}
 
@@ -248,9 +250,14 @@ defmodule Haptic.Sandbox.Manager do
     sandbox_path = Path.join([sandbox_base, "agent-#{safe_id}--#{timestamp}"])
     branch = "haptic/agent-#{safe_id}--#{timestamp}"
 
+    rules =
+      Application.get_env(:haptic, :sandbox_rules, [])
+      |> Haptic.Sandbox.Rules.new()
+      |> Map.from_struct()
+
     case System.cmd("git", ["-C", repo_path, "worktree", "add", sandbox_path, "-b", branch]) do
       {_, 0} ->
-        {:ok, sandbox_path, branch, timestamp}
+        {:ok, sandbox_path, branch, timestamp, rules}
 
       {err, code} ->
         {:error, "git worktree add failed: #{err} (exit: #{code})"}

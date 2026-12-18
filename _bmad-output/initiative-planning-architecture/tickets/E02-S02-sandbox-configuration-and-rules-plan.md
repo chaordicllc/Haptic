@@ -3,14 +3,14 @@ title: 'Sandbox Configuration and Rules'
 type: feature
 ticket: 'E02-S02-sandbox-configuration-and-rules'
 created: '2026-12-17'
-status: draft
-baseline_revision: ''
+status: built
+baseline_revision: 'd6ed9d36d337e5623dbd24cf2bfbb6db5f6a9d52b7df805cd7e576ea1516765c'
 route: full
 route_source: auto
 risk: low
 review: quick
-review_source: auto
-lenses_ran: []
+review_source: pinned
+lenses_ran: ["quick"]
 review_loop_iteration: 0
 context: []
 ---
@@ -58,12 +58,12 @@ context: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `lib/haptic/sandbox/rules.ex` — Define `SandboxRules` struct, module attribute defaults, `validate/1`, `allowed_rules/0`
-- [ ] `lib/mix/tasks/haptic/config/sandbox.ex` — CLI task: parse `rule value` or no-arg (list), call config, output result
-- [ ] `lib/haptic/config.ex` — Add `persist_sandbox_rules/1` following existing AST-rewrite pattern
-- [ ] `lib/haptic/sandbox/manager.ex` — Read rules in `do_create`, add `:rules` to `sandbox_info`, include in `list()` output
-- [ ] `test/haptic/sandbox/rules_test.exs` — Unit tests for struct, defaults, validation, allowed_rules
-- [ ] `test/haptic/sandbox/manager_test.exs` — Integration: create sandbox verifies rules snapshot in list output, rule defaults when none configured
+- [x] `lib/haptic/sandbox/rules.ex` — Define `SandboxRules` struct, module attribute defaults, `validate/1`, `allowed_rules/0`
+- [x] `lib/mix/tasks/haptic/config/sandbox.ex` — CLI task: parse `rule value` or no-arg (list), call config, output result
+- [x] `lib/haptic/config.ex` — Add `persist_sandbox_rules/1` following existing AST-rewrite pattern
+- [x] `lib/haptic/sandbox/manager.ex` — Read rules in `do_create`, add `:rules` to `sandbox_info`, include in `list()` output
+- [x] `test/haptic/sandbox/rules_test.exs` — Unit tests for struct, defaults, validation, allowed_rules
+- [x] `test/haptic/sandbox/manager_test.exs` — Integration: create sandbox verifies rules snapshot in list output, rule defaults when none configured
 
 **Acceptance Criteria:**
 - E02-REQ-02: WHEN `haptic.config.sandbox <rule> <value>` is run, the system shall validate and persist the rule.
@@ -75,6 +75,26 @@ context: []
 ## Implementation Notes
 
 The `haptic.config.mode` task and `Haptic.Config` persistence layer provide exact patterns to follow. The rules struct is a pure data module with no side effects. Manager integration is minimal — just snapshotting rules at create time.
+
+## Review Triage Log
+
+### Quick lens (2026-12-17)
+
+| Finding | Verdict | Route | Evidence |
+|---|---|---|---|
+| 1. Header comment inconsistency | low | reject | Cosmetic, inherited pattern variation |
+| 2. persist_sandbox_rules drops sandbox_base_dir | medium | patch | Fixed: don't filter sandbox_base_dir, let it flow through format_other_entries |
+| 3. Stale default_mode on concurrent writes | low | defer | Pre-existing issue across all persist functions |
+| 4. No validation in Config.put(:sandbox_rules) | low | reject | Mix task validates; low-risk API gap |
+| 5. validate/1 doesn't check list/atom fields | medium | patch | Fixed: added check_is_list/3 for all three list fields |
+| 6. tool_categories_requiring_pr stored as strings | medium | patch | Fixed: added :atom_list type and conversion in CLI parse_value/2 |
+| 7. (withdrawn) | — | — | Reviewer withdrew |
+| 8. (no finding) | — | — | Correct behavior confirmed |
+| 9. Missing trailing newline | low | reject | Cosmetic, inherited from existing persist functions |
+| 10. String.to_atom from user input | low | reject | Inherited from haptic.config.mode pattern; low risk in short-lived VM |
+| 11. Disk recovery missing :rules | medium | patch | Fixed: added default Rules struct to disk-recovered info map |
+| 12. Missing zero-value tests for 3 of 4 integer fields | low | accept | Test coverage gap, not a defect |
+| 13. CLI persists partial list, loses prior rules | medium | patch | Fixed: persist full struct as keyword list (Map.to_list) |
 
 ## Verification
 
