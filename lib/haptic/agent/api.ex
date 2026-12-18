@@ -78,7 +78,7 @@ defmodule Haptic.Agent.API do
       state.decision_tree
       |> Enum.map(fn node ->
         node_id = node[:id] || "N/A"
-        timestamp = node[:timestamp] |> to_string() || "N/A"
+        timestamp = (node[:timestamp] || "N/A") |> to_string()
         input = node[:input] || "N/A"
         action = node[:action] || "N/A"
         outcome = node[:outcome] || "N/A"

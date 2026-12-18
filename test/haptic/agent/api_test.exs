@@ -409,6 +409,42 @@ defmodule Haptic.Agent.APITest do
 
       assert content_type == "application/json"
     end
+
+    test "prefers higher fractional quality over lower" do
+      state = %State{
+        mode: :delegate,
+        agent_status: :idle,
+        goals: [],
+        decision_tree: [],
+        sandbox_path: nil,
+        visual_state: false
+      }
+
+      {ct, _} = API.format_for_response(state, "text/html; q=0.3, application/json; q=0.8")
+      assert ct == "application/json"
+
+      {ct2, _} = API.format_for_response(state, "text/html; q=0.8, application/json; q=0.3")
+      assert ct2 == "text/html; charset=utf-8"
+    end
+
+    test "handles whitespace around quality parameters" do
+      state = %State{
+        mode: :delegate,
+        agent_status: :idle,
+        goals: [],
+        decision_tree: [],
+        sandbox_path: nil,
+        visual_state: false
+      }
+
+      # Space before q=
+      {ct, _} = API.format_for_response(state, "text/html;  q=0.5, application/json; q=0.5")
+      assert ct == "text/html; charset=utf-8"
+
+      # Trailing space after value
+      {ct2, _} = API.format_for_response(state, "text/html; q=0.5 , application/json; q=0.5")
+      assert ct2 == "text/html; charset=utf-8"
+    end
   end
 
   describe "integration with Agent Supervisor" do

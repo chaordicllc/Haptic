@@ -189,6 +189,7 @@ defmodule Haptic.Inference.OllamaTest do
       {:ok, _packet} = :gen_tcp.recv(client, 0, 2000)
       :gen_tcp.send(client, response_body(response_type))
       :gen_tcp.close(client)
+      :gen_tcp.close(socket)
     end)
 
     port

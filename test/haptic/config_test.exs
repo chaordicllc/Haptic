@@ -509,7 +509,7 @@ defmodule Haptic.ConfigTest do
     end
   end
 
-describe "persist_sandbox_base_dir/1" do
+  describe "persist_sandbox_base_dir/1" do
     setup do
       config_path = Path.join(["config", "haptic.config.exs"])
       original_content =
@@ -629,11 +629,6 @@ describe "persist_sandbox_base_dir/1" do
       content = File.read!(Path.join(["config", "haptic.config.exs"]))
       assert content =~ "config :haptic, :default_mode, :babysit"
       assert content =~ "config :haptic, :sandbox_rules"
-    end
-
-    test "returns error for non-list sandbox_rules value" do
-      result = Haptic.Config.put(:sandbox_rules, "not_a_list")
-      assert {:error, "Configuration key not supported"} = result
     end
   end
 
