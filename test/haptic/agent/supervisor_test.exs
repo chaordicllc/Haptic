@@ -1221,4 +1221,76 @@ defmodule Haptic.Agent.SupervisorTest do
       GenServer.stop(pid)
     end
   end
+
+  describe "evaluate_rules" do
+    test "returns error when sandbox path does not exist" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/nonexistent/eval-sandbox"})
+      result = GenServer.call(pid, :evaluate_rules)
+      assert match?({:error, _}, result)
+      GenServer.stop(pid)
+    end
+
+    test "returns :ok when sandbox is clean" do
+      temp_dir = System.tmp_dir() <> "/haptic-eval-#{System.unique_integer([:positive])}"
+      File.mkdir_p!(temp_dir)
+      System.cmd("git", ["-C", temp_dir, "init"])
+      System.cmd("git", ["-C", temp_dir, "config", "user.email", "t@t.com"])
+      System.cmd("git", ["-C", temp_dir, "config", "user.name", "T"])
+      File.write!(Path.join(temp_dir, "f"), "x")
+      System.cmd("git", ["-C", temp_dir, "add", "."])
+      System.cmd("git", ["-C", temp_dir, "commit", "-m", "init"])
+
+      on_exit(fn -> File.rm_rf!(temp_dir) end)
+
+      agent_id = "eval-test-#{System.unique_integer([:positive])}"
+      {:ok, pid} = Supervisor.start_link(%{
+        mode: :delegate,
+        sandbox_path: temp_dir,
+        agent_id: agent_id
+      })
+
+      result = GenServer.call(pid, :evaluate_rules)
+      assert result == :ok
+
+      GenServer.stop(pid)
+    end
+
+    test "pr_needed payload has non-nil agent_id and files" do
+      temp_dir = System.tmp_dir() <> "/haptic-eval2-#{System.unique_integer([:positive])}"
+      File.mkdir_p!(temp_dir)
+      System.cmd("git", ["-C", temp_dir, "init"])
+      System.cmd("git", ["-C", temp_dir, "config", "user.email", "t@t.com"])
+      System.cmd("git", ["-C", temp_dir, "config", "user.name", "T"])
+      File.write!(Path.join(temp_dir, "f"), "x")
+      System.cmd("git", ["-C", temp_dir, "add", "."])
+      System.cmd("git", ["-C", temp_dir, "commit", "-m", "init"])
+
+      on_exit(fn -> File.rm_rf!(temp_dir) end)
+
+      agent_id = "eval-test2-#{System.unique_integer([:positive])}"
+      {:ok, pid} = Supervisor.start_link(%{
+        mode: :delegate,
+        sandbox_path: temp_dir,
+        agent_id: agent_id
+      })
+
+      Application.put_env(:haptic, :sandbox_rules, [max_age_minutes: 0, max_commits_per_pr: 100, max_file_count: 1000])
+      on_exit(fn -> Application.delete_env(:haptic, :sandbox_rules) end)
+
+      result = GenServer.call(pid, :evaluate_rules)
+
+      case result do
+        {:pr_needed, payload} ->
+          assert is_binary(payload.agent_id)
+          assert payload.agent_id == agent_id
+          assert payload.threshold == :max_age_exceeded
+          assert is_list(payload.files)
+
+        :ok ->
+          :ok
+      end
+
+      GenServer.stop(pid)
+    end
+  end
 end

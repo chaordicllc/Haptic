@@ -103,7 +103,7 @@ defmodule Haptic.Agent.Supervisor do
                 {:error, _} -> {agent_id, Path.join(sandbox_base, "agent-#{agent_id}")}
               end
             path ->
-              {nil, path}
+              {config[:agent_id], path}
           end
 
         visual_state = Map.get(config, :visual_state, false)
@@ -212,7 +212,7 @@ defmodule Haptic.Agent.Supervisor do
         # Validate Ollama availability at startup (E03-S01)
         _ = validate_ollama_at_startup()
 
-        state = State.new(valid_mode)
+        state = State.new(valid_mode, initial_state[:agent_id])
         state_with_sandbox =
           case initial_state[:sandbox_path] do
             nil -> state
@@ -315,7 +315,11 @@ defmodule Haptic.Agent.Supervisor do
 
       case result do
         {:pr_needed, details} ->
-          payload = Haptic.Sandbox.PRCreator.build_payload(sandbox_info, {:pr_needed, details}, rules)
+          sandbox_info_with_details = Map.merge(sandbox_info, %{
+            files: Map.get(details, :files, []),
+            diff_summary: Map.get(details, :diff_text, "")
+          })
+          payload = Haptic.Sandbox.PRCreator.build_payload(sandbox_info_with_details, {:pr_needed, details}, rules)
           {:reply, {:pr_needed, payload}, state}
 
         :ok ->

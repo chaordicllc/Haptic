@@ -79,13 +79,15 @@ defmodule Haptic.Agent.State do
     decision_tree = Map.get(updates, :decision_tree, state.decision_tree)
     sandbox_path = Map.get(updates, :sandbox_path, state.sandbox_path)
     visual_state = Map.get(updates, :visual_state, state.visual_state)
+    agent_id = Map.get(updates, :agent_id, state.agent_id)
     %__MODULE__{
       mode: mode,
       agent_status: agent_status,
       goals: goals,
       decision_tree: decision_tree,
       sandbox_path: sandbox_path,
-      visual_state: visual_state
+      visual_state: visual_state,
+      agent_id: agent_id
     }
   end
 
