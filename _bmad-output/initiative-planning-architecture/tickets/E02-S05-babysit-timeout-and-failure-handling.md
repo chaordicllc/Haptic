@@ -1,5 +1,5 @@
 ---
-status: draft
+status: built
 id: 10
 type: story
 title: Babysit Timeout and Failure Handling
@@ -20,11 +20,11 @@ This story implements babysit timeout escalation and failure handling for sandbo
 
 ## Acceptance Criteria
 
-- [ ] Babysit timeout: 24-hour escalation
-- [ ] Warning notifications at 23h and 23.5h
-- [ ] Sandbox creation failure: automatic rollback and error reporting
-- [ ] Remote repository support tested with github.com and gitlab.com
-- [ ] Complete audit trail of escalations
+- [x] Babysit timeout: 24-hour escalation
+- [x] Warning notifications at 23h and 23.5h
+- [x] Sandbox creation failure: automatic rollback and error reporting
+- [x] Remote repository support tested with github.com and gitlab.com
+- [x] Complete audit trail of escalations
 
 ## Technical Notes
 
