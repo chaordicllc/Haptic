@@ -14,18 +14,17 @@ defmodule Haptic.Inference.Fallback do
   end
 
   defp do_run(prompt, _primary_result, config) do
-    prompt
-    |> try_cache()
-    |> case do
-      {:ok, _response, _meta} = hit -> hit
-      _miss -> prompt |> try_fallback_model(config) |> maybe_template(config)
+    with :miss <- try_cache(prompt) do
+      prompt
+      |> try_fallback_model(config)
+      |> maybe_template(config)
     end
   end
 
   defp try_cache(prompt) do
     case Haptic.Inference.Cache.get(prompt) do
       {:ok, response, meta} ->
-        :logger.info("Fallback cache hit", %{prompt_hash: cache_key_short(prompt)})
+        :logger.info("Fallback cache hit", %{prompt_hash: log_hash(prompt)})
         {:ok, response, Map.put(meta, :fallback_step, :cache)}
 
       :miss ->
@@ -103,8 +102,6 @@ defmodule Haptic.Inference.Fallback do
 
   defp do_escalation do
     payload = %{
-      prompt: nil,
-      failed_attempts: [],
       suggestions: [
         "Try rephrasing the prompt",
         "Check model configuration"
@@ -115,7 +112,7 @@ defmodule Haptic.Inference.Fallback do
     {:review, payload, %{source: :escalation, fallback_step: :escalation}}
   end
 
-  defp cache_key_short(prompt) do
+  defp log_hash(prompt) do
     (:crypto.hash(:sha256, prompt) |> Base.hex_encode32(case: :lower))
     |> String.slice(0, 8)
   end

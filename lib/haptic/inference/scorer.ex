@@ -6,7 +6,7 @@ defmodule Haptic.Inference.Scorer do
   categorizes responses for routing: High, Medium, or Low.
 
   Thresholds are read from `Application.get_env(:haptic, :inference, [])`:
-  - `high_threshold` (default 0.60)
+  - `high_threshold` (default 0.6)
   - `medium_threshold` (default 0.35)
   """
 
