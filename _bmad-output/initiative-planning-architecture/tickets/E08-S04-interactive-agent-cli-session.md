@@ -1,5 +1,5 @@
 ---
-status: draft
+status: built
 id: 33
 type: story
 title: Interactive Agent CLI Session
@@ -20,13 +20,13 @@ This story implements an interactive CLI session where users can converse with t
 
 ## Acceptance Criteria
 
-- [ ] REPL starts with `haptic` or `mix haptic.session` command
-- [ ] User types prompts, agent streams responses token-by-token
-- [ ] Conversation history maintained across turns within a session
-- [ ] Session state persists between commands (mode, history, sandbox context)
-- [ ] `/mode <babysit|delegate|autonomous>` command switches execution mode mid-session
-- [ ] `/exit` or Ctrl+C exits cleanly
-- [ ] Session starts in <2s (OKR-4: passable)
+- [x] REPL starts with `haptic` or `mix haptic.session` command
+- [x] User types prompts, agent streams responses token-by-token
+- [x] Conversation history maintained across turns within a session
+- [x] Session state persists between commands (mode, history, sandbox context)
+- [x] `/mode <babysit|delegate|autonomous>` command switches execution mode mid-session
+- [x] `/exit` or Ctrl+C exits cleanly
+- [x] Session starts in <2s (OKR-4: passable)
 
 ## Technical Notes
 

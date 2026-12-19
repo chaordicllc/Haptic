@@ -303,3 +303,10 @@ version = "1.0"
   type = "story"
   order = 4
   file = "E08-S04-interactive-agent-cli-session.md"
+
+[[tickets.epic-cli-configuration.stories]]
+  id = 34
+  title = "Conversation History and Context for CLI Session"
+  type = "story"
+  order = 5
+  file = "E08-S05-conversation-history-and-context-for-cli-session.md"

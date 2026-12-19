@@ -57,10 +57,11 @@ When this epic ships, users can configure agent execution modes, sandbox rules, 
 | **E08-S02** | Configuration Validation and Persistence | E08-REQ-05 | INV-1, INV-2 | OKR-1 |
 | **E08-S03** | Tool Registration Interface | E08-REQ-03, E08-REQ-04 | INV-3 | OKR-1, OKR-3 |
 | **E08-S04** | Interactive Agent CLI Session | E08-REQ-06 | INV-4 | OKR-4 |
+| **E08-S05** | Conversation History and Context for CLI Session | E08-REQ-06 | INV-4 | OKR-4 |
 
 ## Done when
 
-- [ ] All four stories are implemented and passing
+- [ ] All five stories are implemented and passing
 - [ ] User onboarding time <5 minutes (OKR-1 pass)
 - [ ] CLI validation latency <100ms (OKR-2 pass)
 - [ ] Tool registration supports >50 tools (OKR-3 pass)

@@ -1,0 +1,146 @@
+defmodule Haptic.CLI.Session do
+  @moduledoc """
+  Interactive agent CLI session.
+
+  Manages a REPL loop: read user input, send to inference, stream response,
+  maintain conversation history. The IO output and input functions are
+  injected so any CLI wrapper (Mix task, Burrito binary) can use this.
+  """
+
+  defstruct [:ollama_pid, :supervisor_pid, :model, :history]
+
+  @doc """
+  Starts a session. Returns a `%__MODULE__{}` to pass to `loop/1`.
+  """
+  def start(model, mode) do
+    {:ok, _} = Application.ensure_all_started(:haptic)
+
+    {:ok, ollama_pid} = Haptic.Inference.Ollama.start_link(model: model, timeout: 30000)
+    {:ok, supervisor_pid} = Haptic.Agent.Supervisor.start_link(%{mode: mode})
+
+    %__MODULE__{
+      ollama_pid: ollama_pid,
+      supervisor_pid: supervisor_pid,
+      model: model,
+      history: []
+    }
+  end
+
+  @doc """
+  Runs one turn of the REPL: reads input, processes it, returns updated session.
+  """
+  def turn(session, input, output_fn \\ &IO.write/1, log_fn \\ &IO.puts/1) do
+    cmd = parse_command(input)
+
+    case cmd do
+      {:exit} ->
+        {:exit, session}
+
+      {:mode, mode_str} ->
+        handle_mode(session, mode_str, log_fn)
+
+      {:unknown, _cmd} ->
+        log_fn.("Unknown command: #{input}")
+        {:continue, session}
+
+      {:prompt} ->
+        handle_prompt(session, input, output_fn, log_fn)
+    end
+  end
+
+  def parse_command(input) do
+    trimmed = String.trim(input)
+
+    cond do
+      trimmed in ["/exit", ""] ->
+        {:exit}
+
+      String.starts_with?(trimmed, "/mode ") ->
+        {:mode, String.replace_prefix(trimmed, "/mode ", "") |> String.trim()}
+
+      String.starts_with?(trimmed, "/") ->
+        {:unknown, trimmed}
+
+      true ->
+        {:prompt}
+    end
+  end
+
+  defp handle_mode(session, mode_str, log_fn) do
+    mode = String.to_existing_atom(mode_str)
+
+    if mode in [:babysit, :delegate, :autonomous] do
+      Haptic.Agent.Supervisor.update_mode(session.supervisor_pid, mode)
+      log_fn.("→ Mode switched to #{mode}")
+      {:continue, session}
+    else
+      log_fn.("Invalid mode. Use: babysit, delegate, or autonomous")
+      {:continue, session}
+    end
+  rescue
+    _ ->
+      log_fn.("Invalid mode. Use: babysit, delegate, or autonomous")
+      {:continue, session}
+  end
+
+  defp handle_prompt(session, input, output_fn, log_fn) do
+    prompt = build_prompt(input, session.history)
+    stream_id = "session-#{System.unique_integer([:positive])}"
+
+    {:ok, _streamer_pid} =
+      Haptic.Inference.Ollama.stream_generate(prompt, stream_id: stream_id)
+
+    :ok = Haptic.Inference.Streamer.subscribe(stream_id, self())
+
+    response = collect_response(stream_id, output_fn)
+
+    Haptic.Inference.Streamer.stop(stream_id)
+
+    history = [
+      %{role: :user, content: input},
+      %{role: :assistant, content: response}
+      | session.history
+    ]
+
+    {:continue, %{session | history: history}}
+  end
+
+  defp collect_response(stream_id, output_fn, acc \\ "") do
+    receive do
+      {:stream_end, ^stream_id} ->
+        acc
+
+      {:stream_token, ^stream_id, token} ->
+        output_fn.(token)
+        collect_response(stream_id, output_fn, acc <> token)
+
+      %{token: token, stream_id: ^stream_id} ->
+        if token == "" do
+          acc
+        else
+          output_fn.(token)
+          collect_response(stream_id, output_fn, acc <> token)
+        end
+    after
+      30000 ->
+        output_fn.("\n[Timeout waiting for tokens]")
+        acc
+    end
+  end
+
+  defp build_prompt(input, history) do
+    context =
+      history
+      |> Enum.map(fn %{role: role, content: content} ->
+        "[#{role}]: #{content}"
+      end)
+      |> Enum.reverse()
+      |> Enum.join("\n")
+
+    if context == "" do
+      input
+    else
+      "#{context}\n[user]: #{input}"
+    end
+  end
+end
