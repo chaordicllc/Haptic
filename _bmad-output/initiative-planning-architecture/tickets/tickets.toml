@@ -296,3 +296,10 @@ version = "1.0"
   type = "story"
   order = 3
   file = "E08-S03-tool-registration-interface.md"
+
+[[tickets.epic-cli-configuration.stories]]
+  id = 33
+  title = "Interactive Agent CLI Session"
+  type = "story"
+  order = 4
+  file = "E08-S04-interactive-agent-cli-session.md"

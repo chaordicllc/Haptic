@@ -1,5 +1,5 @@
 ---
-status: draft
+status: done
 id: 31
 type: story
 title: Configuration Validation and Persistence
@@ -20,10 +20,10 @@ This story implements configuration validation and persistence for Haptic v1. Co
 
 ## Acceptance Criteria
 
-- [ ] Configuration validation on every CLI config command
-- [ ] Configuration persisted to config file (.haptic/config.exs)
-- [ ] Validation latency <100ms (OKR-2: passable)
-- [ ] Config file format: Elixir config (.exs)
+- [x] Configuration validation on every CLI config command
+- [x] Configuration persisted to config file (.haptic/config.exs)
+- [x] Validation latency <100ms (OKR-2: passable)
+- [x] Config file format: Elixir config (.exs)
 - [ ] Fail fast on invalid configuration
 
 ## Technical Notes

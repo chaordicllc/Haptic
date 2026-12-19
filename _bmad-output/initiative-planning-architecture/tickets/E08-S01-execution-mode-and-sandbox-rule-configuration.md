@@ -1,5 +1,5 @@
 ---
-status: draft
+status: done
 id: 30
 type: story
 title: Execution Mode and Sandbox Rule Configuration
@@ -20,10 +20,10 @@ This story implements CLI-based configuration for execution modes and sandbox ru
 
 ## Acceptance Criteria
 
-- [ ] User onboarding time <5 minutes (OKR-1: passable)
-- [ ] CLI validation latency <100ms (OKR-2: passable)
-- [ ] Execution mode configuration: Babysit, Delegate, Autonomous
-- [ ] Sandbox rules configuration:
+- [x] User onboarding time <5 minutes (OKR-1: passable)
+- [x] CLI validation latency <100ms (OKR-2: passable)
+- [x] Execution mode configuration: Babysit, Delegate, Autonomous
+- [x] Sandbox rules configuration:
   - max_commits_per_pr
   - max_changeset_size_mb
   - max_file_count
