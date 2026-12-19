@@ -85,6 +85,20 @@ defmodule Haptic.Sandbox.Manager do
   end
 
   @doc """
+  Gets the full sandbox info for an agent, including metadata.
+
+  ## Examples
+
+      iex> Haptic.Sandbox.Manager.get_sandbox_info("agent-123")
+      {:ok, %{agent_id: "agent-123", path: "/tmp/...", branch: "...", created_at: 123, rules: %{}}}
+
+  """
+  @spec get_sandbox_info(String.t()) :: {:ok, map()} | {:error, String.t()}
+  def get_sandbox_info(agent_id) do
+    GenServer.call(__MODULE__, {:get_sandbox_info, agent_id})
+  end
+
+  @doc """
   Deletes a sandbox workspace.
 
   ## Examples
@@ -234,6 +248,14 @@ defmodule Haptic.Sandbox.Manager do
       end)
 
     {:reply, entries, state}
+  end
+
+  @impl true
+  def handle_call({:get_sandbox_info, agent_id}, _from, state) do
+    case state.sandboxes[agent_id] do
+      nil -> {:reply, {:error, "No sandbox found for agent: #{agent_id}"}, state}
+      info -> {:reply, {:ok, Map.put(info, :agent_id, agent_id)}, state}
+    end
   end
 
   # Private helpers

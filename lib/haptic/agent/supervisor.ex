@@ -288,6 +288,46 @@ defmodule Haptic.Agent.Supervisor do
   end
 
   @impl true
+  def handle_call(:evaluate_rules, _from, state) do
+    if is_nil(state.sandbox_path) do
+      {:reply, {:error, :no_sandbox}, state}
+    else
+      rules = Application.get_env(:haptic, :sandbox_rules, []) |> Haptic.Sandbox.Rules.new()
+
+      created_at =
+        if state.agent_id && state.agent_id != "unknown" do
+          case Haptic.Sandbox.Manager.get_sandbox_info(state.agent_id) do
+            {:ok, info} -> info.created_at
+            _ -> System.os_time(:second)
+          end
+        else
+          System.os_time(:second)
+        end
+
+      sandbox_info = %{
+        agent_id: state.agent_id,
+        path: state.sandbox_path,
+        branch: "haptic/agent-#{state.agent_id}",
+        created_at: created_at
+      }
+
+      result = Haptic.Sandbox.RuleEvaluator.evaluate(state.sandbox_path, created_at, rules)
+
+      case result do
+        {:pr_needed, details} ->
+          payload = Haptic.Sandbox.PRCreator.build_payload(sandbox_info, {:pr_needed, details}, rules)
+          {:reply, {:pr_needed, payload}, state}
+
+        :ok ->
+          {:reply, :ok, state}
+
+        {:error, _} = error ->
+          {:reply, error, state}
+      end
+    end
+  end
+
+  @impl true
   def handle_cast({:report_violation, context}, state) do
     timestamp = NaiveDateTime.utc_now()
     violation_context = Map.put(context, :timestamp, timestamp)
