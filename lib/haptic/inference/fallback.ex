@@ -3,6 +3,8 @@ defmodule Haptic.Inference.Fallback do
   4-tier fallback chain: cache -> simpler model -> template -> escalation.
   """
 
+  require Logger
+
   def run(prompt, primary_result) do
     config = Application.get_env(:haptic, :inference, [])
 
@@ -24,7 +26,7 @@ defmodule Haptic.Inference.Fallback do
   defp try_cache(prompt) do
     case Haptic.Inference.Cache.get(prompt) do
       {:ok, response, meta} ->
-        :logger.info("Fallback cache hit", %{prompt_hash: log_hash(prompt)})
+        Logger.info("Fallback cache hit", %{prompt_hash: log_hash(prompt)})
         {:ok, response, Map.put(meta, :fallback_step, :cache)}
 
       :miss ->
@@ -41,11 +43,11 @@ defmodule Haptic.Inference.Fallback do
 
       case call_fallback_model(url, fallback_model, prompt, timeout) do
         {:ok, response} ->
-          :logger.info("Fallback model used", %{model: fallback_model})
+          Logger.info("Fallback model used", %{model: fallback_model})
           {:ok, response, %{source: :fallback_model, fallback_step: :model, model: fallback_model}}
 
         {:error, reason} ->
-          :logger.warning("Fallback model failed", %{model: fallback_model, reason: inspect(reason)})
+          Logger.warning("Fallback model failed", %{model: fallback_model, reason: inspect(reason)})
           :miss
       end
     else
@@ -96,7 +98,7 @@ defmodule Haptic.Inference.Fallback do
 
   defp do_template do
     response = "I cannot answer this right now. This has been logged for review."
-    :logger.info("Fallback template used")
+    Logger.info("Fallback template used")
     {:ok, response, %{source: :template, fallback_step: :template}}
   end
 
@@ -108,7 +110,7 @@ defmodule Haptic.Inference.Fallback do
       ]
     }
 
-    :logger.warning("Fallback escalation triggered")
+    Logger.warning("Fallback escalation triggered")
     {:review, payload, %{source: :escalation, fallback_step: :escalation}}
   end
 

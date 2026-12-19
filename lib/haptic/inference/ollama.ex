@@ -1,5 +1,6 @@
 defmodule Haptic.Inference.Ollama do
   use GenServer
+  require Logger
 
   @default_url "http://localhost:11434"
   @default_model "mistral:7b"
@@ -222,21 +223,21 @@ defmodule Haptic.Inference.Ollama do
                   process_ndjson_body(response_body, sid)
 
                 {:error, reason} ->
-                  :logger.error("Ollama streaming body read failed", %{reason: inspect(reason)})
+                  Logger.error("Ollama streaming body read failed", %{reason: inspect(reason)})
                   Haptic.Inference.Streamer.stop(sid)
               end
 
             {:ok, status_code, _headers, _client} ->
-              :logger.error("Ollama streaming request failed", %{status_code: status_code})
+              Logger.error("Ollama streaming request failed", %{status_code: status_code})
               Haptic.Inference.Streamer.stop(sid)
 
             {:error, reason} ->
-              :logger.error("Ollama streaming connection failed", %{reason: inspect(reason)})
+              Logger.error("Ollama streaming connection failed", %{reason: inspect(reason)})
               Haptic.Inference.Streamer.stop(sid)
           end
 
         {:error, _} ->
-          :logger.error("Could not get stream_id from streamer_pid")
+          Logger.error("Could not get stream_id from streamer_pid")
       end
     end)
   end

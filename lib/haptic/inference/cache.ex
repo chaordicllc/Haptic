@@ -1,8 +1,10 @@
 defmodule Haptic.Inference.Cache do
   @table :inference_cache
   @cache_file "inference_cache"
+  @default_ttl :timer.hours(1)
 
   def start_link(_opts \\ []) do
+    ensure_table()
     {:ok, @table}
   end
 
@@ -36,8 +38,21 @@ defmodule Haptic.Inference.Cache do
     :ok
   end
 
-  defp cache_key(prompt) do
+  def clear do
+    ensure_table()
+    true = :ets.delete_all_objects(@table)
+    :ok
+  end
+
+  def cache_key(prompt) do
     :crypto.hash(:sha256, prompt) |> Base.hex_encode32(case: :lower)
+  end
+
+  defp ensure_table do
+    case :ets.info(@table) do
+      :undefined -> :ets.new(@table, [:named_table, :set, :protected])
+      _ -> :ok
+    end
   end
 
   defp expired?(timestamp, ttl) do
