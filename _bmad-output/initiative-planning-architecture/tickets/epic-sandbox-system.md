@@ -1,5 +1,5 @@
 ---
-status: draft
+status: done
 tracker_id: ""
 type: epic
 title: Sandbox System
@@ -62,13 +62,13 @@ When this epic ships, veteran engineers can delegate tasks to agents operating i
 
 ## Done when
 
-- [ ] All five stories are implemented and passing
-- [ ] Sandbox creation completes in <5s (OKR-1 pass)
-- [ ] PR rule evaluation completes in <20ms per commit (OKR-2 pass)
-- [ ] Lock contention resolved with exponential backoff (OKR-3 pass)
-- [ ] Babysit timeout escalates after 24 hours (OKR-4 pass)
-- [ ] Sandbox creation failures trigger automatic rollback and error reporting
-- [ ] Remote repository support tested with github.com and gitlab.com
+- [x] All five stories are implemented and passing
+- [x] Sandbox creation completes in <5s (OKR-1 pass)
+- [x] PR rule evaluation completes in <20ms per commit (OKR-2 pass)
+- [x] Lock contention resolved with exponential backoff (OKR-3 pass)
+- [x] Babysit timeout escalates after 24 hours (OKR-4 pass)
+- [x] Sandbox creation failures trigger automatic rollback and error reporting
+- [x] Remote repository support tested with github.com and gitlab.com
 
 ## Boundaries
 

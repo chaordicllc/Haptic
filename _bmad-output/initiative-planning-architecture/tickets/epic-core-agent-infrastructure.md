@@ -60,13 +60,13 @@ When this epic ships, veteran engineers can delegate development tasks to AI age
 
 ## Done when
 
-- [ ] All five stories are implemented and passing
-- [ ] Agent starts in <1s p95 (OKR-1 pass)
-- [ ] Sandbox rule evaluation completes in <50ms per operation (OKR-2 pass)
-- [ ] Memory visualization updates within 1 second of state changes (OKR-3 pass)
-- [ ] Visual decision tree endpoint responds with complete decision history
-- [ ] All execution modes (Babysit, Delegate, Autonomous) are functional and tested
-- [ ] Sandbox boundary violations trigger immediate escalation to human review
+- [x] All five stories are implemented and passing
+- [x] Agent starts in <1s p95 (OKR-1 pass)
+- [x] Sandbox rule evaluation completes in <50ms per operation (OKR-2 pass)
+- [x] Memory visualization updates within 1 second of state changes (OKR-3 pass)
+- [x] Visual decision tree endpoint responds with complete decision history
+- [x] All execution modes (Babysit, Delegate, Autonomous) are functional and tested
+- [x] Sandbox boundary violations trigger immediate escalation to human review
 
 ## Boundaries
 
