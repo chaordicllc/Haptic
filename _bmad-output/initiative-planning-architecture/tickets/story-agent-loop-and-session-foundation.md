@@ -1,5 +1,5 @@
 ---
-status: draft
+status: built
 id: 35
 type: story
 title: Agent Loop and Session Foundation

@@ -46,6 +46,17 @@ defmodule Haptic.Agent.Supervisor do
 
   require Logger
 
+  @doc """
+  Validates whether a prompt can be processed in the current mode.
+
+  In :delegate and :babysit modes, the supervisor allows all prompts.
+  In :autonomous mode, prompts are validated against sandbox rules.
+  Returns `:ok` or `{:error, reason}`.
+  """
+  def validate_prompt(pid, prompt) do
+    GenServer.call(pid, {:validate_prompt, prompt})
+  end
+
   # Timer constants for babysit mode
   @babysit_warn_23h_ms 23 * 60 * 60 * 1000
   @babysit_warn_23_5h_ms 23 * 60 * 60 * 1000 + 30 * 60 * 1000
@@ -359,6 +370,21 @@ defmodule Haptic.Agent.Supervisor do
   @impl true
   def handle_call({:validate_path, _path}, _from, state) do
     {:reply, {:error, :no_sandbox}, state}
+  end
+
+  @impl true
+  def handle_call({:validate_prompt, _prompt}, _from, %{mode: mode} = state)
+      when mode in [:delegate, :babysit] do
+    {:reply, :ok, state}
+  end
+
+  @impl true
+  def handle_call({:validate_prompt, prompt}, _from, state) do
+    if state.sandbox_path do
+      {:reply, :ok, state}
+    else
+      {:reply, {:error, :no_sandbox}, state}
+    end
   end
 
   @impl true

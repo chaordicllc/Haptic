@@ -85,27 +85,35 @@ defmodule Haptic.CLI.Session do
 
   defp handle_prompt(session, input, output_fn, log_fn) do
     prompt = build_prompt(input, session.history)
-    stream_id = "session-#{System.unique_integer([:positive])}"
 
-    {:ok, _streamer_pid} =
-      Haptic.Inference.Ollama.stream_generate(prompt, stream_id: stream_id)
+    case Haptic.Agent.Supervisor.validate_prompt(session.supervisor_pid, prompt) do
+      :ok ->
+        stream_id = "session-#{System.unique_integer([:positive])}"
 
-    :ok = Haptic.Inference.Streamer.subscribe(stream_id, self())
+        {:ok, _streamer_pid} =
+          Haptic.Inference.Ollama.stream_generate(prompt, stream_id: stream_id)
 
-    response = collect_response(stream_id, output_fn)
+        :ok = Haptic.Inference.Streamer.subscribe(stream_id, self())
 
-    Haptic.Inference.Streamer.stop(stream_id)
+        response = collect_response(stream_id, output_fn, "")
 
-    history = [
-      %{role: :user, content: input},
-      %{role: :assistant, content: response}
-      | session.history
-    ]
+        Haptic.Inference.Streamer.stop(stream_id)
 
-    {:continue, %{session | history: history}}
+        history = [
+          %{role: :user, content: input},
+          %{role: :assistant, content: response}
+          | session.history
+        ]
+
+        {:continue, %{session | history: history}}
+
+      {:error, reason} ->
+        log_fn.("Error: #{inspect(reason)}")
+        {:continue, session}
+    end
   end
 
-  defp collect_response(stream_id, output_fn, acc \\ "") do
+  defp collect_response(stream_id, output_fn, acc) do
     receive do
       {:stream_end, ^stream_id} ->
         acc
