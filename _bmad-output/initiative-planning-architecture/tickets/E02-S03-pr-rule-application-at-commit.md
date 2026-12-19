@@ -1,5 +1,5 @@
 ---
-status: draft
+status: built
 id: 8
 type: story
 title: PR Rule Application at Commit
@@ -20,14 +20,14 @@ This story implements PR rule evaluation for sandbox commits. When a commit is m
 
 ## Acceptance Criteria
 
-- [ ] PR rule evaluation on every commit in <20ms (OKR-2: passable)
-- [ ] Automatic PR creation when thresholds exceeded:
+- [x] PR rule evaluation on every commit in <20ms (OKR-2: passable)
+- [x] Automatic PR creation when thresholds exceeded:
   - max_commits_per_pr exceeded
   - max_changeset_size_mb exceeded
   - max_file_count exceeded
   - max_age_minutes exceeded
-- [ ] Changeset analysis: file count, total size, modified paths
-- [ ] PR metadata includes: agent ID, commit hash, changed files, diff summary
+- [x] Changeset analysis: file count, total size, modified paths
+- [x] PR metadata includes: agent ID, commit hash, changed files, diff summary
 
 ## Technical Notes
 
