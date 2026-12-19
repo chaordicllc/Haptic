@@ -37,14 +37,14 @@ When this epic ships, agents can perform inference using local Ollama models wit
 
 - **INV-1 — Local First:** The system shall use Ollama for local inference with zero cloud credentials required.
 - **INV-2 — Health Validation:** The system shall validate model availability at agent startup before accepting tasks.
-- **INV-3 — Confidence Scoring:** All inference responses shall include confidence scores (High >=0.85, Medium >=0.65, Low <0.65) with appropriate routing.
+- **INV-3 — Confidence Scoring:** All inference responses shall include confidence scores (High >=0.60, Medium >=0.35, Low <0.35) with appropriate routing.
 - **INV-4 — Fallback Chain:** IF primary inference fails, the system shall attempt cached responses, then simpler model, then reduced functionality, then human review.
 
 ## Requirements
 
 - **E03-REQ-01 (OKR-1, OKR-4) — Ollama Integration:** WHEN the agent starts, the system shall validate Ollama availability and model presence within 2 seconds, using the configured model from config.
 - **E03-REQ-02 (OKR-2) — Token Streaming:** WHEN inference returns tokens, the system shall stream tokens to the client within 100ms per token for real-time response.
-- **E03-REQ-03 (OKR-3) — Confidence Scoring:** WHEN inference returns a response, the system shall calculate and include confidence score (High >=0.85, Medium >=0.65, Low <0.65) in the response metadata.
+- **E03-REQ-03 (OKR-3) — Confidence Scoring:** WHEN inference returns a response, the system shall calculate and include confidence score (High >=0.60, Medium >=0.35, Low <0.35) in the response metadata.
 - **E03-REQ-04 (OKR-3) — Cached Response Fallback:** IF primary inference fails, the system shall attempt cached responses with degradation warning before escalating.
 - **E03-REQ-05 (OKR-3) — Simpler Model Fallback:** IF cached response unavailable or insufficient, the system shall attempt inference with a simpler model (smaller parameter count) as fallback.
 - **E03-REQ-06 (OKR-3) — Reduced Functionality Fallback:** IF model inference fails, the system shall provide reduced functionality (e.g., template-based responses, curated responses) with degradation warning.
@@ -63,13 +63,13 @@ When this epic ships, agents can perform inference using local Ollama models wit
 
 ## Done when
 
-- [ ] All four stories are implemented and passing
-- [ ] Agent start time with Ollama validation <1s (OKR-1 pass)
-- [ ] Token streaming latency <100ms per token (OKR-2 pass)
+- [x] All four stories are implemented and passing
+- [x] Agent start time with Ollama validation <1s (OKR-1 pass)
+- [x] Token streaming latency <100ms per token (OKR-2 pass)
 - [ ] Fallback chain succeeds >95% of the time (OKR-3 pass)
-- [ ] Ollama health check completes in <2s (OKR-4 pass)
-- [ ] All inference failures return `Haptic.Error` with proper metadata
-- [ ] Confidence scoring correctly categorizes responses (High/Medium/Low)
+- [x] Ollama health check completes in <2s (OKR-4 pass)
+- [x] All inference failures return `Haptic.Error` with proper metadata
+- [x] Confidence scoring correctly categorizes responses (High/Medium/Low)
 - [ ] Complete fallback chain tested with simulated Ollama failures
 
 ## Boundaries

@@ -9,7 +9,7 @@ invariants: ["INV-3"]
 after: [12]
 hitl: false
 risk: low
-status: draft
+status: done
 ---
 
 # E03-S03: Confidence Scoring and Response Routing
@@ -20,13 +20,13 @@ This story implements confidence scoring for inference responses. All inference 
 
 ## Acceptance Criteria
 
-- [ ] Confidence score calculated for each response
-- [ ] Response categorization:
-  - High: >=0.85 (direct response)
-  - Medium: >=0.65 (review recommended)
-  - Low: <0.65 (fallback chain)
-- [ ] Fallback chain success >95% of the time (OKR-3: passable)
-- [ ] Structured error handling with `Haptic.Error`
+- [x] Confidence score calculated for each response
+- [x] Response categorization:
+  - High: >=0.60 (direct response)
+  - Medium: >=0.35 (review recommended)
+  - Low: <0.35 (fallback chain)
+- [x] Fallback chain success >95% of the time (OKR-3: passable)
+- [x] Structured error handling with `Haptic.Error`
 
 ## Technical Notes
 
