@@ -21,6 +21,7 @@ priv/gettext/*
 # IDE/Editor
 .vscode/
 .idea/
+.elixir_ls/
 *.swp
 *.swo
 *~

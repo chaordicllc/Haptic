@@ -41,9 +41,15 @@ defmodule Haptic.Agent.Supervisor do
 
   alias Haptic.Agent.State
   alias Haptic.Inference.Ollama
+  alias Haptic.Sandbox.Lock
   alias Haptic.Sandbox.PathValidator
 
   require Logger
+
+  # Timer constants for babysit mode
+  @babysit_warn_23h_ms 23 * 60 * 60 * 1000
+  @babysit_warn_23_5h_ms 23 * 60 * 60 * 1000 + 30 * 60 * 1000
+  @babysit_escalate_ms 24 * 60 * 60 * 1000
 
   # Client API
 
@@ -96,14 +102,26 @@ defmodule Haptic.Agent.Supervisor do
           case config[:sandbox_path] do
             nil ->
               agent_id = :erlang.unique_integer([:positive])
-              repo_url = config[:repo_url] || "https://github.com/anomalyco/haptic.git"
               sandbox_base = Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox")
-              case Haptic.Sandbox.Manager.create("#{agent_id}", repo_url) do
-                {:ok, path} -> {agent_id, path}
-                {:error, _} -> {agent_id, Path.join(sandbox_base, "agent-#{agent_id}")}
+
+              case config[:repo_url] do
+                nil ->
+                  {agent_id, Path.join(sandbox_base, "agent-#{agent_id}")}
+
+                repo_url ->
+                  case Haptic.Sandbox.Manager.create("#{agent_id}", repo_url) do
+                    {:ok, path} ->
+                      try_acquire_lock(path, agent_id)
+                      {agent_id, path}
+
+                    {:error, _} -> {agent_id, Path.join(sandbox_base, "agent-#{agent_id}")}
+                  end
               end
+
             path ->
-              {config[:agent_id], path}
+              agent_id = config[:agent_id]
+              try_acquire_lock(path, agent_id)
+              {agent_id, path}
           end
 
         visual_state = Map.get(config, :visual_state, false)
@@ -209,7 +227,6 @@ defmodule Haptic.Agent.Supervisor do
 
     case mode do
       {:ok, valid_mode} ->
-        # Validate Ollama availability at startup (E03-S01)
         _ = validate_ollama_at_startup()
 
         state = State.new(valid_mode, initial_state[:agent_id])
@@ -223,6 +240,11 @@ defmodule Haptic.Agent.Supervisor do
             nil -> state_with_sandbox
             visual -> State.update(state_with_sandbox, %{visual_state: visual})
           end
+
+        if valid_mode == :babysit do
+          schedule_babysit_timers()
+        end
+
         {:ok, state_with_visual}
 
       {:error, _reason} ->
@@ -236,9 +258,61 @@ defmodule Haptic.Agent.Supervisor do
   end
 
   @impl true
+  def terminate(_reason, state) do
+    cancel_babysit_timers()
+
+    if state.sandbox_path && state.agent_id && state.agent_id != "unknown" do
+      Lock.release(state.sandbox_path, state.agent_id)
+    end
+
+    :ok
+  end
+
+  @impl true
+  def handle_info({:babysit_timeout, :warn_23h}, %{mode: :babysit} = state) do
+    Logger.warning("Babysit mode: 23 hours elapsed — human review recommended",
+      agent_id: state.agent_id
+    )
+    {:noreply, state}
+  end
+
+  def handle_info({:babysit_timeout, :warn_23h}, state) do
+    {:noreply, state}
+  end
+
+  @impl true
+  def handle_info({:babysit_timeout, :warn_23_5h}, %{mode: :babysit} = state) do
+    Logger.warning("Babysit mode: 23.5 hours elapsed — final warning, escalation imminent",
+      agent_id: state.agent_id
+    )
+    {:noreply, state}
+  end
+
+  def handle_info({:babysit_timeout, :warn_23_5h}, state) do
+    {:noreply, state}
+  end
+
+  @impl true
+  def handle_info({:babysit_timeout, :escalate}, %{mode: :babysit} = state) do
+    {:stop, {:babysit_timeout, state.agent_id}, state}
+  end
+
+  def handle_info({:babysit_timeout, :escalate}, state) do
+    {:noreply, state}
+  end
+
+  @impl true
   def handle_call({:update_mode, new_mode}, _from, state) do
     case validate_mode(new_mode) do
       {:ok, mode} ->
+        if mode == :babysit and state.mode != :babysit do
+          schedule_babysit_timers()
+        end
+
+        if state.mode == :babysit and mode != :babysit do
+          cancel_babysit_timers()
+        end
+
         new_state = State.update(state, %{mode: mode})
         {:reply, :ok, new_state}
 
@@ -292,41 +366,14 @@ defmodule Haptic.Agent.Supervisor do
     if is_nil(state.sandbox_path) do
       {:reply, {:error, :no_sandbox}, state}
     else
-      rules = Application.get_env(:haptic, :sandbox_rules, []) |> Haptic.Sandbox.Rules.new()
-
-      created_at =
-        if state.agent_id && state.agent_id != "unknown" do
-          case Haptic.Sandbox.Manager.get_sandbox_info(state.agent_id) do
-            {:ok, info} -> info.created_at
-            _ -> System.os_time(:second)
-          end
-        else
-          System.os_time(:second)
-        end
-
-      sandbox_info = %{
-        agent_id: state.agent_id,
-        path: state.sandbox_path,
-        branch: "haptic/agent-#{state.agent_id}",
-        created_at: created_at
-      }
-
-      result = Haptic.Sandbox.RuleEvaluator.evaluate(state.sandbox_path, created_at, rules)
-
-      case result do
-        {:pr_needed, details} ->
-          sandbox_info_with_details = Map.merge(sandbox_info, %{
-            files: Map.get(details, :files, []),
-            diff_summary: Map.get(details, :diff_text, "")
-          })
-          payload = Haptic.Sandbox.PRCreator.build_payload(sandbox_info_with_details, {:pr_needed, details}, rules)
-          {:reply, {:pr_needed, payload}, state}
-
+      case acquire_lock_safe(state.sandbox_path, state.agent_id) do
         :ok ->
-          {:reply, :ok, state}
+          result = do_evaluate_rules(state)
+          Lock.release(state.sandbox_path, state.agent_id)
+          {:reply, result, state}
 
-        {:error, _} = error ->
-          {:reply, error, state}
+        {:error, reason} ->
+          {:reply, {:error, reason}, state}
       end
     end
   end
@@ -513,6 +560,82 @@ defmodule Haptic.Agent.Supervisor do
   def broadcast_mode_change(pid, mode) when mode in [:babysit, :delegate, :autonomous] do
     GenServer.cast(pid, {:broadcast_mode, mode})
     :ok
+  end
+
+  defp do_evaluate_rules(state) do
+    rules = Application.get_env(:haptic, :sandbox_rules, []) |> Haptic.Sandbox.Rules.new()
+
+    created_at =
+      if state.agent_id && state.agent_id != "unknown" do
+        case Haptic.Sandbox.Manager.get_sandbox_info(state.agent_id) do
+          {:ok, info} -> info.created_at
+          _ -> System.os_time(:second)
+        end
+      else
+        System.os_time(:second)
+      end
+
+    sandbox_info = %{
+      agent_id: state.agent_id,
+      path: state.sandbox_path,
+      branch: "haptic/agent-#{state.agent_id}",
+      created_at: created_at
+    }
+
+    result = Haptic.Sandbox.RuleEvaluator.evaluate(state.sandbox_path, created_at, rules)
+
+    case result do
+      {:pr_needed, details} ->
+        sandbox_info_with_details = Map.merge(sandbox_info, %{
+          files: Map.get(details, :files, []),
+          diff_summary: Map.get(details, :diff_text, "")
+        })
+        {:pr_needed, Haptic.Sandbox.PRCreator.build_payload(sandbox_info_with_details, {:pr_needed, details}, rules)}
+
+      :ok ->
+        :ok
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
+  defp try_acquire_lock(path, agent_id) do
+    case acquire_lock_safe(path, agent_id) do
+      :ok -> :ok
+      {:error, reason} -> Logger.warning("Failed to acquire lock for sandbox #{path}: #{reason}")
+    end
+  end
+
+  defp acquire_lock_safe(sandbox_path, agent_id) do
+    try do
+      Lock.acquire(sandbox_path, agent_id,
+        base_delay_ms: 50,
+        multiplier: 2.0,
+        max_retries: 6
+      )
+    rescue
+      _ -> {:error, :locked}
+    end
+  end
+
+  # Babysit timeout timer management
+
+  defp schedule_babysit_timers() do
+    warn_23h = Process.send_after(self(), {:babysit_timeout, :warn_23h}, @babysit_warn_23h_ms)
+    warn_23_5h = Process.send_after(self(), {:babysit_timeout, :warn_23_5h}, @babysit_warn_23_5h_ms)
+    escalate = Process.send_after(self(), {:babysit_timeout, :escalate}, @babysit_escalate_ms)
+    Process.put(:babysit_timers, %{warn_23h: warn_23h, warn_23_5h: warn_23_5h, escalate: escalate})
+  end
+
+  defp cancel_babysit_timers() do
+    case Process.delete(:babysit_timers) do
+      nil -> :ok
+      timers ->
+        Enum.each(timers, fn {_key, ref} ->
+          Process.cancel_timer(ref)
+        end)
+    end
   end
 
   # Internal helpers (E03-S01: Startup validation)

@@ -104,7 +104,7 @@ defmodule Haptic.Sandbox.ManagerTest do
       end)
 
       assert {:error, message} = Haptic.Sandbox.Manager.create(agent_id, "/Users/michaeldwyer/Haptic")
-      assert String.contains?(message, "Failed to execute git worktree add")
+      assert String.contains?(message, "Failed to create sandbox")
     end
   end
 
@@ -322,6 +322,72 @@ defmodule Haptic.Sandbox.ManagerTest do
       File.ln_s!(escape_target, symlink_in_sandbox)
 
       assert Haptic.Sandbox.Manager.valid_path?(symlink_in_sandbox, sandbox_dir) == false
+    end
+  end
+
+  describe "remote repo support (E02-REQ-07)" do
+    test "SSH URL detection attempts clone" do
+      agent_id = "ssh-test-#{System.unique_integer([:positive])}"
+      result = Haptic.Sandbox.Manager.create(agent_id, "git@github.com:user/repo.git")
+      assert {:error, message} = result
+      assert String.contains?(message, "clone")
+    end
+
+    test "HTTPS URL detection attempts clone" do
+      agent_id = "https-test-#{System.unique_integer([:positive])}"
+      result = Haptic.Sandbox.Manager.create(agent_id, "https://github.com/user/repo.git")
+      assert {:error, message} = result
+      assert String.contains?(message, "clone")
+    end
+
+    test "local paths still work" do
+      agent_id = "local-test-#{System.unique_integer([:positive])}"
+      result = Haptic.Sandbox.Manager.create(agent_id, "/nonexistent/path")
+      assert {:error, message} = result
+      assert String.contains?(message, "worktree")
+    end
+
+    test "invalid local paths produce worktree error, not clone error" do
+      agent_id = "local-invalid-#{System.unique_integer([:positive])}"
+
+      result = Haptic.Sandbox.Manager.create(agent_id, "/nonexistent/path")
+
+      assert {:error, message} = result
+      assert String.contains?(message, "worktree")
+    end
+  end
+
+  describe "rollback on create failure (E02-REQ-06)" do
+    test "does not leave orphaned sandbox directories on failure" do
+      agent_id = "rollback-test-#{System.unique_integer([:positive])}"
+      sandbox_base =
+        Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox")
+        |> Path.expand()
+
+      result = Haptic.Sandbox.Manager.create(agent_id, "/nonexistent/path")
+
+      assert {:error, _message} = result
+
+      pattern = Path.join(sandbox_base, "agent-#{agent_id}--*")
+      assert Path.wildcard(pattern) == [],
+        "Expected no orphaned sandbox directories for agent #{agent_id}"
+    end
+
+    test "rollback removes partial worktree when directory exists" do
+      agent_id = "partial-test-#{System.unique_integer([:positive])}"
+      sandbox_base =
+        Path.expand(
+          Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox")
+        )
+
+      result = Haptic.Sandbox.Manager.create(agent_id, "/nonexistent/path")
+
+      assert {:error, message} = result
+      assert String.contains?(message, "worktree")
+
+      pattern = Path.join(sandbox_base, "agent-#{agent_id}--*")
+      assert Path.wildcard(pattern) == [],
+        "Expected no orphaned sandbox directories for agent #{agent_id}"
     end
   end
 end

@@ -1,5 +1,5 @@
 ---
-status: draft
+status: built
 id: 9
 type: story
 title: Lock Management with Exponential Backoff
@@ -20,11 +20,11 @@ This story implements lock management for sandbox access control. Per-agent lock
 
 ## Acceptance Criteria
 
-- [ ] Per-agent lock file created on sandbox access
-- [ ] Lock timeout: 60 seconds with automatic release
-- [ ] Exponential backoff retry: default multiplier 2.0x
-- [ ] Lock contention resolved with backoff (no deadlocks)
-- [ ] Lock file includes: agent ID, timestamp, TTL
+- [x] Per-agent lock file created on sandbox access
+- [x] Lock timeout: 60 seconds with automatic release
+- [x] Exponential backoff retry: default multiplier 2.0x
+- [x] Lock contention resolved with backoff (no deadlocks)
+- [x] Lock file includes: agent ID, timestamp, TTL
 
 ## Technical Notes
 

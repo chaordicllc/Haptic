@@ -1293,4 +1293,153 @@ defmodule Haptic.Agent.SupervisorTest do
       GenServer.stop(pid)
     end
   end
+
+  describe "lock lifecycle around sandbox access" do
+    test "acquires lock on sandbox after start_link with sandbox_path" do
+      temp_dir = System.tmp_dir() <> "/haptic-lock-test-#{System.unique_integer([:positive])}"
+      File.mkdir_p!(temp_dir)
+
+      on_exit(fn ->
+        if File.exists?(temp_dir), do: File.rm_rf!(temp_dir)
+      end)
+
+      agent_id = "lock-test-agent-#{System.unique_integer([:positive])}"
+      {:ok, pid} =
+        Supervisor.start_link(%{
+          mode: :delegate,
+          sandbox_path: temp_dir,
+          agent_id: agent_id
+        })
+
+      lock_file = Path.join([temp_dir, ".lock", "#{agent_id}.lock"])
+      assert File.exists?(lock_file), "Lock file should exist after supervisor start"
+
+      GenServer.stop(pid)
+
+      refute File.exists?(lock_file), "Lock file should be removed after supervisor stops"
+    end
+
+    test "releases lock on supervisor terminate" do
+      temp_dir = System.tmp_dir() <> "/haptic-lock-term-#{System.unique_integer([:positive])}"
+      File.mkdir_p!(temp_dir)
+
+      on_exit(fn ->
+        if File.exists?(temp_dir), do: File.rm_rf!(temp_dir)
+      end)
+
+      agent_id = "lock-term-#{System.unique_integer([:positive])}"
+      {:ok, pid} =
+        Supervisor.start_link(%{
+          mode: :delegate,
+          sandbox_path: temp_dir,
+          agent_id: agent_id
+        })
+
+      lock_file = Path.join([temp_dir, ".lock", "#{agent_id}.lock"])
+      assert File.exists?(lock_file)
+
+      GenServer.stop(pid)
+      :timer.sleep(50)
+
+      refute File.exists?(lock_file)
+    end
+  end
+
+  describe "babysit timeout (E02-REQ-05)" do
+    test "23h warning is non-fatal" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :babysit})
+
+      Process.flag(:trap_exit, true)
+      Process.link(pid)
+
+      send(pid, {:babysit_timeout, :warn_23h})
+      :timer.sleep(10)
+
+      assert Process.alive?(pid)
+      refute_receive {:EXIT, ^pid, _}, 100
+
+      GenServer.stop(pid)
+    end
+
+    test "23.5h warning is non-fatal" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :babysit})
+
+      Process.flag(:trap_exit, true)
+      Process.link(pid)
+
+      send(pid, {:babysit_timeout, :warn_23_5h})
+      :timer.sleep(10)
+
+      assert Process.alive?(pid)
+      refute_receive {:EXIT, ^pid, _}, 100
+
+      GenServer.stop(pid)
+    end
+
+    test "24h escalation stops supervisor with {:babysit_timeout, agent_id}" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :babysit})
+
+      Process.flag(:trap_exit, true)
+      Process.link(pid)
+
+      send(pid, {:babysit_timeout, :escalate})
+
+      assert_receive {:EXIT, ^pid, {:babysit_timeout, _agent_id}}, 1000
+    end
+
+    test "babysit_timeout stop reason includes agent_id" do
+      agent_id = "timeout-agent-#{:erlang.unique_integer([:positive])}"
+      temp_dir = System.tmp_dir() <> "/haptic-timeout-#{:erlang.unique_integer([:positive])}"
+      File.mkdir_p!(temp_dir)
+
+      on_exit(fn ->
+        if File.exists?(temp_dir), do: File.rm_rf!(temp_dir)
+      end)
+
+      {:ok, pid} = Supervisor.start_link(%{mode: :babysit, agent_id: agent_id, sandbox_path: temp_dir})
+
+      Process.flag(:trap_exit, true)
+      Process.link(pid)
+
+      send(pid, {:babysit_timeout, :escalate})
+
+      assert_receive {:EXIT, ^pid, {:babysit_timeout, ^agent_id}}, 1000
+    end
+
+    test "escalation message is ignored when not in :babysit mode" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
+
+      Process.flag(:trap_exit, true)
+      Process.link(pid)
+
+      send(pid, {:babysit_timeout, :escalate})
+      :timer.sleep(50)
+
+      refute_receive {:EXIT, ^pid, _}, 100
+
+      GenServer.stop(pid)
+    end
+
+    test "does not escalate after mode change from :babysit" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :babysit})
+
+      Supervisor.update_mode(pid, :delegate)
+
+      Process.flag(:trap_exit, true)
+      Process.link(pid)
+
+      send(pid, {:babysit_timeout, :escalate})
+      :timer.sleep(50)
+
+      refute_receive {:EXIT, ^pid, _}, 100
+
+      GenServer.stop(pid)
+    end
+
+    test "timer scheduling does not crash when starting in :babysit mode" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :babysit})
+      assert Process.alive?(pid)
+      GenServer.stop(pid)
+    end
+  end
 end

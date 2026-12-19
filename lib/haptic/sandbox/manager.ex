@@ -24,6 +24,7 @@ defmodule Haptic.Sandbox.Manager do
   """
 
   use GenServer
+  require Logger
 
   @type sandbox_info :: %{
           path: String.t(),
@@ -266,26 +267,69 @@ defmodule Haptic.Sandbox.Manager do
         Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox")
       )
 
-    repo_path = Path.expand(repo_path)
     timestamp = System.os_time(:second)
     safe_id = sanitize_agent_id(agent_id)
     sandbox_path = Path.join([sandbox_base, "agent-#{safe_id}--#{timestamp}"])
     branch = "haptic/agent-#{safe_id}--#{timestamp}"
 
-    rules =
-      Application.get_env(:haptic, :sandbox_rules, [])
-      |> Haptic.Sandbox.Rules.new()
-      |> Map.from_struct()
+    case resolve_repo_path(repo_path, agent_id, sandbox_base) do
+      {:ok, actual_repo} ->
+        case System.cmd("git", ["-C", actual_repo, "worktree", "add", sandbox_path, "-b", branch]) do
+          {_, 0} ->
+            rules =
+              Application.get_env(:haptic, :sandbox_rules, [])
+              |> Haptic.Sandbox.Rules.new()
+              |> Map.from_struct()
 
-    case System.cmd("git", ["-C", repo_path, "worktree", "add", sandbox_path, "-b", branch]) do
-      {_, 0} ->
-        {:ok, sandbox_path, branch, timestamp, rules}
+            {:ok, sandbox_path, branch, timestamp, rules}
 
-      {err, code} ->
-        {:error, "git worktree add failed: #{err} (exit: #{code})"}
+          {err, code} ->
+            cleanup_partial(sandbox_path, actual_repo)
+            {:error, "git worktree add failed: #{err} (exit: #{code})"}
+        end
+
+      {:error, msg} ->
+        {:error, msg}
     end
   rescue
-    _ -> {:error, "Failed to execute git worktree add"}
+    e -> {:error, "Failed to create sandbox: #{inspect(e)}"}
+  end
+
+  defp resolve_repo_path(repo_url, agent_id, sandbox_base) do
+    cond do
+      String.starts_with?(repo_url, "git@") or String.starts_with?(repo_url, "https://") ->
+        bare_path = Path.join([sandbox_base, "remotes", sanitize_agent_id(agent_id)])
+
+        case System.cmd("git", ["clone", "--bare", repo_url, bare_path]) do
+          {_, 0} ->
+            {:ok, bare_path}
+
+          {err, code} ->
+            {:error, "git clone --bare failed: #{err} (exit: #{code})"}
+        end
+
+      true ->
+        {:ok, Path.expand(repo_url)}
+    end
+  end
+
+  defp cleanup_partial(sandbox_path, repo_path) do
+    cleanup_bare(repo_path)
+
+    if File.dir?(sandbox_path) do
+      Logger.warning("Removing partial worktree after failed creation: #{sandbox_path}")
+
+      case File.rm_rf(sandbox_path) do
+        :ok -> :ok
+        {:error, reason} -> Logger.warning("Failed to remove partial worktree: #{reason}")
+      end
+    end
+  end
+
+  defp cleanup_bare(bare_path) do
+    if bare_path && String.contains?(bare_path, "remotes") && File.dir?(bare_path) do
+      File.rm_rf!(bare_path)
+    end
   end
 
   defp do_delete(sandbox_path) do
