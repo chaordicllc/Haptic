@@ -310,3 +310,33 @@ version = "1.0"
   type = "story"
   order = 5
   file = "E08-S05-conversation-history-and-context-for-cli-session.md"
+
+[tickets.epic-agent-cli-session]
+  id = 9
+  slug = "epic-agent-cli-session"
+  title = "Agent CLI Session"
+  type = "epic"
+  order = 9
+  file = "epic-agent-cli-session.md"
+  epic_id = 9
+
+[[tickets.epic-agent-cli-session.stories]]
+  id = 35
+  title = "Agent Loop and Session Foundation"
+  type = "story"
+  order = 1
+  file = "story-agent-loop-and-session-foundation.md"
+
+[[tickets.epic-agent-cli-session.stories]]
+  id = 36
+  title = "Tool Execution from CLI"
+  type = "story"
+  order = 2
+  file = "story-tool-execution-from-cli.md"
+
+[[tickets.epic-agent-cli-session.stories]]
+  id = 37
+  title = "Context Management and State Display"
+  type = "story"
+  order = 3
+  file = "story-context-management-and-state-display.md"

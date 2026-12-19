@@ -58,3 +58,4 @@ CLAUDE.local.md
 # Option A (Default for teams): Keep _bmad-output/ tracked so PRDs, architecture, and epics stay in version control.
 # Option B (Solo / scratchpad): Uncomment the line below to ignore all generated BMad docs.
 # _bmad-output/
+_bmad-output/initiative-planning-architecture/.memlog.md
