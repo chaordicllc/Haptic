@@ -86,7 +86,8 @@ defmodule Haptic.Inference.Ollama do
 
   def handle_call({:generate, prompt}, _from, state) do
     result = do_generate(state.url, state.model, prompt, state.timeout_ms)
-    {:reply, result, state}
+
+    {:reply, Haptic.Inference.Fallback.run(prompt, result), state}
   end
 
   def handle_cast({:stream, streamer_pid, prompt}, state) do

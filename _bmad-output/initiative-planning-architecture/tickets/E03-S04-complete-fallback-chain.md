@@ -9,7 +9,7 @@ invariants: ["INV-4"]
 after: [13]
 hitl: false
 risk: medium
-status: draft
+status: built
 ---
 
 # E03-S04: Complete Fallback Chain
@@ -20,14 +20,14 @@ This story implements the complete fallback chain for inference failures. When p
 
 ## Acceptance Criteria
 
-- [ ] Fallback chain success >95% of the time (OKR-3: passable)
-- [ ] Four-tier fallback:
+- [x] Fallback chain success >95% of the time (OKR-3: passable)
+- [x] Four-tier fallback:
   1. Cached responses with degradation warning
   2. Simpler model (smaller parameter count)
   3. Reduced functionality (templates, curated responses)
   4. Human review with full context
-- [ ] Each fallback level logged with metadata
-- [ ] Final escalation includes recommendations for human review
+- [x] Each fallback level logged with metadata
+- [x] Final escalation includes recommendations for human review
 
 ## Technical Notes
 

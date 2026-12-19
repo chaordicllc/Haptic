@@ -3,11 +3,15 @@ defmodule Haptic.Inference.Scorer do
   Confidence scoring and response routing for inference results.
 
   Calculates confidence scores based on response quality indicators and
-  categorizes responses for routing: High (>=0.85), Medium (>=0.65), Low (<0.65).
+  categorizes responses for routing: High, Medium, or Low.
+
+  Thresholds are read from `Application.get_env(:haptic, :inference, [])`:
+  - `high_threshold` (default 0.60)
+  - `medium_threshold` (default 0.35)
   """
 
-  @high_threshold 0.6
-  @medium_threshold 0.35
+  @default_high 0.6
+  @default_medium 0.35
 
   @doc """
   Scores a response and returns the result with confidence metadata.
@@ -82,9 +86,13 @@ defmodule Haptic.Inference.Scorer do
   end
 
   defp categorize(confidence) do
+    config = Application.get_env(:haptic, :inference, [])
+    high = Keyword.get(config, :high_threshold, @default_high)
+    medium = Keyword.get(config, :medium_threshold, @default_medium)
+
     cond do
-      confidence >= @high_threshold -> :high
-      confidence >= @medium_threshold -> :medium
+      confidence >= high -> :high
+      confidence >= medium -> :medium
       true -> :low
     end
   end
