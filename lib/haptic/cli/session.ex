@@ -3,15 +3,37 @@ defmodule Haptic.CLI.Session do
   Interactive agent CLI session.
 
   Manages a REPL loop: read user input, send to inference, stream response,
-  maintain conversation history. The IO output and input functions are
-  injected so any CLI wrapper (Mix task, Burrito binary) can use this.
+  maintain conversation history. Supports both interactive and autonomous
+  execution modes. The IO output and input functions are injected so any CLI
+  wrapper (Mix task, Burrito binary) can use this.
   """
 
   require Logger
 
-  defstruct [:ollama_pid, :supervisor_pid, :model, :history]
+  @default_system_prompt ~s"""
+  You are a coding agent with access to tools. Available tools:
+
+  - `[tool: bash] <command> [/tool]` — Run a shell command
+  - `[tool: read] <path> [/tool]` — Read a file
+  - `[tool: write] <path> <content> [/tool]` — Write content to a file
+  - `[tool: glob] <pattern> [/tool]` — Find files matching a pattern
+  - `[tool: grep] <pattern> [/tool]` — Search file contents
+
+  When you need user input: `[ask:user] <question> [/ask]`
+
+  When the task is complete: `[done] <summary> [/done]`
+
+  Execute turns autonomously. Think step by step. Use tools as needed.
+  """
+
+  defstruct [:ollama_pid, :supervisor_pid, :model, :history, :system_prompt]
 
   def start(model, mode) do
+    system_prompt = Haptic.Config.get(:system_prompt, @default_system_prompt)
+    start(model, mode, system_prompt)
+  end
+
+  def start(model, mode, system_prompt) do
     {:ok, _} = Application.ensure_all_started(:haptic)
 
     {:ok, ollama_pid} = Haptic.Inference.Ollama.start_link(model: model, timeout: 30000)
@@ -21,11 +43,12 @@ defmodule Haptic.CLI.Session do
       ollama_pid: ollama_pid,
       supervisor_pid: supervisor_pid,
       model: model,
-      history: []
+      history: [],
+      system_prompt: system_prompt
     }
   end
 
-  def turn(session, input, output_fn \\ &IO.write/1, log_fn \\ &IO.puts/1) do
+  def turn(session, input, output_fn \\ &IO.write/1, log_fn \\ &IO.puts/1, input_fn \\ fn _prompt -> IO.gets("") |> String.trim() end) do
     cmd = parse_command(input)
 
     case cmd do
@@ -35,7 +58,7 @@ defmodule Haptic.CLI.Session do
       {:clear} -> {:continue, %{session | history: []}}
       {:mode, mode_str} -> handle_mode(session, mode_str, log_fn)
       {:unknown, _cmd} -> log_fn.("Unknown command: #{input}"); {:continue, session}
-      {:prompt} -> handle_prompt(session, input, output_fn, log_fn)
+      {:prompt} -> handle_prompt(session, input, output_fn, log_fn, input_fn)
     end
   end
 
@@ -73,8 +96,35 @@ defmodule Haptic.CLI.Session do
     end
   end
 
-  defp handle_prompt(session, input, output_fn, log_fn) do
-    prompt = build_prompt(input, session.history)
+  defp handle_prompt(session, input, output_fn, log_fn, input_fn) do
+    state = Haptic.Agent.Supervisor.get_state(session.supervisor_pid)
+
+    if state.mode == :autonomous do
+      handle_autonomous_turn(session, input, output_fn, log_fn, input_fn)
+    else
+      prompt = build_prompt(input, session.history)
+
+      case Haptic.Agent.Supervisor.validate_prompt(session.supervisor_pid, prompt) do
+        :ok ->
+          response = stream_and_collect(prompt, output_fn)
+
+          history = session.history ++ [
+            %{role: :user, content: input},
+            %{role: :assistant, content: response}
+          ]
+
+          session = process_tool_requests(%{session | history: history}, response, output_fn, log_fn)
+          {:continue, session}
+
+        {:error, reason} ->
+          log_fn.("Error: #{inspect(reason)}")
+          {:continue, session}
+      end
+    end
+  end
+
+  defp handle_autonomous_turn(session, input, output_fn, log_fn, input_fn) do
+    prompt = "#{session.system_prompt}\n\n#{build_prompt(input, session.history)}"
 
     case Haptic.Agent.Supervisor.validate_prompt(session.supervisor_pid, prompt) do
       :ok ->
@@ -85,12 +135,90 @@ defmodule Haptic.CLI.Session do
           %{role: :assistant, content: response}
         ]
 
-        session = process_tool_requests(%{session | history: history}, response, output_fn, log_fn)
-        {:continue, session}
+        process_autonomous_response(%{session | history: history}, response, output_fn, log_fn, input_fn)
 
       {:error, reason} ->
         log_fn.("Error: #{inspect(reason)}")
         {:continue, session}
+    end
+  end
+
+  @max_autonomous_iterations 50
+
+  defp process_autonomous_response(session, response, output_fn, log_fn, input_fn, iteration \\ 0) do
+    if iteration >= @max_autonomous_iterations do
+      log_fn.("→ Max autonomous iterations (#{@max_autonomous_iterations}) reached, returning to prompt")
+      {:continue, session}
+    else
+      do_process_autonomous_response(session, response, output_fn, log_fn, input_fn, iteration)
+    end
+  end
+
+  defp do_process_autonomous_response(session, response, output_fn, log_fn, input_fn, iteration) do
+    cond do
+      String.contains?(response, "[done]") ->
+        summary = parse_done(response)
+        log_fn.("→ Task complete: #{summary}")
+        {:continue, session}
+
+      String.contains?(response, "[ask:user]") ->
+        question = parse_ask_request(response)
+        log_fn.("\n[Agent asks]: #{question}")
+        output_fn.("Your response: ")
+        user_response = input_fn.(question)
+        log_fn.("")
+        handle_autonomous_turn(session, user_response, output_fn, log_fn, input_fn)
+
+      true ->
+        case parse_tool_requests(response) do
+          [] ->
+            {:continue, session}
+
+          tool_calls ->
+            log_fn.("→ Running #{length(tool_calls)} tool(s)...")
+
+            results =
+              Enum.map(tool_calls, fn tool_call ->
+                log_fn.("  #{log_tool_call(tool_call)}")
+                execute_tool(session, tool_call, log_fn)
+              end)
+
+            re_prompt = build_tool_results_prompt(response, results)
+            next_response = stream_and_collect(re_prompt, output_fn)
+
+            history = session.history ++ [%{role: :assistant, content: next_response}]
+            process_autonomous_response(%{session | history: history}, next_response, output_fn, log_fn, input_fn, iteration + 1)
+        end
+    end
+  end
+
+  defp execute_tool(_session, {:ask, _question}, _log_fn) do
+    "result: (handled by session)"
+  end
+
+  defp execute_tool(_session, {:done, _summary}, _log_fn) do
+    "result: (handled by session)"
+  end
+
+  defp execute_tool(_session, {:bash, _command}, log_fn) do
+    log_fn.("    (bash tool not yet available — coming in a later story)")
+    "result: Tool `bash` not yet available (coming in a later story)"
+  end
+
+  defp execute_tool(_session, {:glob, _pattern}, log_fn) do
+    log_fn.("    (glob tool not yet available — coming in a later story)")
+    "result: Tool `glob` not yet available (coming in a later story)"
+  end
+
+  defp execute_tool(_session, {:grep, _pattern}, log_fn) do
+    log_fn.("    (grep tool not yet available — coming in a later story)")
+    "result: Tool `grep` not yet available (coming in a later story)"
+  end
+
+  defp execute_tool(session, tool_call, _log_fn) do
+    case Haptic.Agent.Supervisor.execute_tool(session.supervisor_pid, tool_call) do
+      {:ok, result} -> "result: #{result}"
+      {:error, reason} -> "error: #{inspect(reason)}"
     end
   end
 
@@ -149,18 +277,42 @@ defmodule Haptic.CLI.Session do
   end
 
   def parse_tool_requests(response) do
-    ~r/\[tool:\s*(read|write)\s+([^\]]+)\]/
+    ~r/\[tool:\s*(bash|read|write|glob|grep)\]\s*(.*?)\s*\[\/tool\]/s
     |> Regex.scan(response, capture: :all_but_first)
     |> Enum.map(fn
+      ["bash", command] -> {:bash, String.trim(command)}
       ["read", path] -> {:read, String.trim(path)}
       ["write", rest] ->
-        [path, content] = String.split(String.trim(rest), " ", parts: 2)
-        {:write, String.trim(path), String.trim(content)}
+        case String.split(String.trim(rest), " ", parts: 2) do
+          [path, content] -> {:write, String.trim(path), String.trim(content)}
+          [path] -> {:write, String.trim(path), ""}
+        end
+      ["glob", pattern] -> {:glob, String.trim(pattern)}
+      ["grep", pattern] -> {:grep, String.trim(pattern)}
     end)
+  end
+
+  def parse_ask_request(response) do
+    case Regex.run(~r/\[ask:user\]\s*(.*?)\s*\[\/ask\]/s, response, capture: :all_but_first) do
+      [question] -> String.trim(question)
+      nil -> ""
+    end
+  end
+
+  def parse_done(response) do
+    case Regex.run(~r/\[done\]\s*(.*?)\s*\[\/done\]/s, response, capture: :all_but_first) do
+      [summary] -> String.trim(summary)
+      nil -> ""
+    end
   end
 
   defp log_tool_call({:read, path}), do: "read #{path}"
   defp log_tool_call({:write, path, _}), do: "write #{path}"
+  defp log_tool_call({:bash, command}), do: "bash #{String.slice(command, 0, 80)}"
+  defp log_tool_call({:glob, pattern}), do: "glob #{pattern}"
+  defp log_tool_call({:grep, pattern}), do: "grep #{pattern}"
+  defp log_tool_call({:ask, question}), do: "ask: #{question}"
+  defp log_tool_call({:done, summary}), do: "done: #{summary}"
 
   defp build_tool_results_prompt(response, results) do
     "#{response}\n\nTool results:\n#{Enum.join(results, "\n")}\n\nContinue."

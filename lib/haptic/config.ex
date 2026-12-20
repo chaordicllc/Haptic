@@ -82,6 +82,17 @@ defmodule Haptic.Config do
     end
   end
 
+  def put(:system_prompt, value) when is_binary(value) do
+    case persist_system_prompt(value) do
+      :ok ->
+        Application.put_env(:haptic, :system_prompt, value)
+        :ok
+
+      {:error, reason} ->
+        {:error, "Failed to persist config: #{reason}"}
+    end
+  end
+
   def put(:sandbox_rules, value) when is_list(value) do
     case persist_sandbox_rules(value) do
       :ok ->
@@ -220,6 +231,40 @@ defmodule Haptic.Config do
       """ <>
       format_other_entries(filtered_entries) <>
       "\nconfig :haptic, :sandbox_rules, #{inspect(value)}"
+
+    case File.write(config_path, content) do
+      :ok -> :ok
+      {:error, reason} -> {:error, inspect(reason)}
+    end
+  end
+
+  @doc false
+  def persist_system_prompt(value) when is_binary(value) do
+    config_path = Path.join(["config", "haptic.config.exs"])
+
+    existing_content =
+      case File.read(config_path) do
+        {:ok, content} -> content
+        {:error, _} -> ""
+      end
+
+    other_entries = parse_existing_config(existing_content)
+
+    filtered_entries =
+      Enum.reject(other_entries, fn
+        {:system_prompt, _} -> true
+        _ -> false
+      end)
+
+    content =
+      """
+      # Haptic persistent configuration
+      # Managed by mix haptic.config.* tasks
+
+      import Config
+
+      config :haptic, :system_prompt, #{inspect(value)}
+      """ <> format_other_entries(filtered_entries)
 
     case File.write(config_path, content) do
       :ok -> :ok

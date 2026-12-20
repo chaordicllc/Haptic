@@ -33,6 +33,18 @@ defmodule Haptic.CLI.SessionTest do
     end
   end
 
+  describe "start/3 with system prompt" do
+    test "accepts custom system prompt" do
+      session = %Session{ollama_pid: self(), supervisor_pid: self(), model: "test", history: [], system_prompt: "custom prompt"}
+      assert session.system_prompt == "custom prompt"
+    end
+
+    test "struct default system_prompt is nil until start/2 sets it" do
+      session = %Session{ollama_pid: self(), supervisor_pid: self(), model: "test", history: []}
+      assert session.system_prompt == nil
+    end
+  end
+
   describe "turn/4 with mocked IO" do
     test "exit command returns {:exit, session}" do
       session = %Session{ollama_pid: self(), supervisor_pid: self(), model: "test", history: []}
@@ -88,18 +100,47 @@ defmodule Haptic.CLI.SessionTest do
     end
 
     test "parses read tool request" do
-      assert Session.parse_tool_requests("[tool: read /path/file.txt]") == [{:read, "/path/file.txt"}]
+      assert Session.parse_tool_requests("[tool: read] /path/file.txt [/tool]") == [{:read, "/path/file.txt"}]
     end
 
     test "parses write tool request" do
-      assert Session.parse_tool_requests("[tool: write /path/file.txt content here]") ==
+      assert Session.parse_tool_requests("[tool: write] /path/file.txt content here [/tool]") ==
         [{:write, "/path/file.txt", "content here"}]
     end
 
+    test "parses bash tool request" do
+      assert Session.parse_tool_requests("[tool: bash] ls -la [/tool]") == [{:bash, "ls -la"}]
+    end
+
     test "parses multiple tool requests" do
-      response = "[tool: read /a.txt] and [tool: write /b.txt data]"
+      response = "[tool: read] /a.txt [/tool] and [tool: write] /b.txt data [/tool]"
       result = Session.parse_tool_requests(response)
       assert result == [{:read, "/a.txt"}, {:write, "/b.txt", "data"}]
+    end
+
+    test "parses glob and grep tool requests" do
+      assert Session.parse_tool_requests("[tool: glob] **/*.ex [/tool]") == [{:glob, "**/*.ex"}]
+      assert Session.parse_tool_requests("[tool: grep] defmodule [/tool]") == [{:grep, "defmodule"}]
+    end
+  end
+
+  describe "parse_ask_request/1" do
+    test "parses ask request" do
+      assert Session.parse_ask_request("[ask:user] What file should I edit? [/ask]") == "What file should I edit?"
+    end
+
+    test "returns empty string when no ask request" do
+      assert Session.parse_ask_request("just a normal response") == ""
+    end
+  end
+
+  describe "parse_done/1" do
+    test "parses done tag" do
+      assert Session.parse_done("[done] Task completed successfully [/done]") == "Task completed successfully"
+    end
+
+    test "returns empty string when no done tag" do
+      assert Session.parse_done("still working on it") == ""
     end
   end
 
