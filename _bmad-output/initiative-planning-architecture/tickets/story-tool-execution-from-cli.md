@@ -1,5 +1,5 @@
 ---
-status: draft
+status: built
 id: 36
 type: story
 title: Tool Execution from CLI
@@ -20,8 +20,8 @@ The agent can read and write files in its sandbox in response to prompts. The su
 
 ## Acceptance Criteria
 
-- REQ-04: WHEN the agent needs to read or write a sandbox file, the system shall execute the operation within the sandbox boundary and return the result to the agent loop.
-- INV-1: All tool operations from the CLI shall execute within the agent's sandbox boundary.
+- [x] REQ-04: WHEN the agent needs to read or write a sandbox file, the system shall execute the operation within the sandbox boundary and return the result to the agent loop.
+- [x] INV-1: All tool operations from the CLI shall execute within the agent's sandbox boundary.
 
 ## Implementation Notes
 

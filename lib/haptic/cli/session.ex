@@ -106,18 +106,68 @@ defmodule Haptic.CLI.Session do
 
         Haptic.Inference.Streamer.stop(stream_id)
 
-        updated_history = session.history ++ [
-          %{role: :user, content: input},
-          %{role: :assistant, content: response}
-        ]
+        updated_session = execute_tool_requests(session, response, input, output_fn, log_fn)
 
-        {:continue, %{session | history: updated_history}}
+        {:continue, updated_session}
 
       {:error, reason} ->
         log_fn.("Error: #{inspect(reason)}")
         {:continue, session}
     end
   end
+
+  defp execute_tool_requests(session, response, input, output_fn, log_fn) do
+    tool_calls = parse_tool_requests(response)
+
+    if tool_calls == [] do
+      history = session.history ++ [
+        %{role: :user, content: input},
+        %{role: :assistant, content: response}
+      ]
+
+      %{session | history: history}
+    else
+      results =
+        Enum.map(tool_calls, fn tool_call ->
+          log_fn.("→ Tool: #{format_tool(tool_call)}")
+
+          case Haptic.Agent.Supervisor.execute_tool(session.supervisor_pid, tool_call) do
+            {:ok, result} -> "result: #{result}"
+            {:error, reason} -> "error: #{inspect(reason)}"
+          end
+        end)
+
+      tool_output = Enum.join(results, "\n")
+
+      re_prompt = "#{response}\n\nTool results:\n#{tool_output}\n\nContinue based on the results above."
+      stream_id = "session-#{System.unique_integer([:positive])}"
+      {:ok, _sp} = Haptic.Inference.Ollama.stream_generate(re_prompt, stream_id: stream_id)
+      :ok = Haptic.Inference.Streamer.subscribe(stream_id, self())
+      final_response = collect_response(stream_id, output_fn, "")
+      Haptic.Inference.Streamer.stop(stream_id)
+
+      history = session.history ++ [
+        %{role: :user, content: input},
+        %{role: :assistant, content: final_response}
+      ]
+
+      %{session | history: history}
+    end
+  end
+
+  defp parse_tool_requests(response) do
+    ~r/\[tool:\s*(read|write)\s+(.+?)\]/r
+    |> Regex.scan(response, capture: :all_but_first)
+    |> Enum.map(fn
+      ["read", path] -> {:read, String.trim(path)}
+      ["write", rest] ->
+        [path, content] = String.split(String.trim(rest), " ", parts: 2)
+        {:write, String.trim(path), String.trim(content)}
+    end)
+  end
+
+  defp format_tool({:read, path}), do: "read #{path}"
+  defp format_tool({:write, path, _}), do: "write #{path}"
 
   defp collect_response(stream_id, output_fn, acc) do
     receive do

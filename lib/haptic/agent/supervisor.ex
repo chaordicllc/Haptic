@@ -377,6 +377,18 @@ defmodule Haptic.Agent.Supervisor do
   end
 
   @impl true
+  def handle_call({:execute_tool, {:read, path}}, _from, state) do
+    result = handle_call({:read_file, path}, nil, state)
+    {:reply, elem(result, 1), state}
+  end
+
+  @impl true
+  def handle_call({:execute_tool, {:write, path, content}}, _from, state) do
+    result = handle_call({:write_file, path, content}, nil, state)
+    {:reply, elem(result, 1), state}
+  end
+
+  @impl true
   def handle_call(:evaluate_rules, _from, state) do
     if is_nil(state.sandbox_path) do
       {:reply, {:error, :no_sandbox}, state}
@@ -499,6 +511,16 @@ defmodule Haptic.Agent.Supervisor do
   @spec validate_prompt(pid(), String.t()) :: :ok | {:error, term()}
   def validate_prompt(pid, prompt) do
     GenServer.call(pid, {:validate_prompt, prompt})
+  end
+
+  @doc """
+  Executes a tool operation within the sandbox.
+
+  Supported tools: `{:read, path}` and `{:write, path, content}`.
+  Returns `{:ok, result}` or `{:error, reason}`.
+  """
+  def execute_tool(pid, tool_call) do
+    GenServer.call(pid, {:execute_tool, tool_call})
   end
 
   @doc """
