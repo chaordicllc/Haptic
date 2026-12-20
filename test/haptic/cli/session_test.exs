@@ -81,4 +81,25 @@ defmodule Haptic.CLI.SessionTest do
       assert result =~ "[user]: second"
     end
   end
+
+  describe "parse_tool_requests/1" do
+    test "returns empty list when no tool requests" do
+      assert Session.parse_tool_requests("just a normal response") == []
+    end
+
+    test "parses read tool request" do
+      assert Session.parse_tool_requests("[tool: read /path/file.txt]") == [{:read, "/path/file.txt"}]
+    end
+
+    test "parses write tool request" do
+      assert Session.parse_tool_requests("[tool: write /path/file.txt content here]") ==
+        [{:write, "/path/file.txt", "content here"}]
+    end
+
+    test "parses multiple tool requests" do
+      response = "[tool: read /a.txt] and [tool: write /b.txt data]"
+      result = Session.parse_tool_requests(response)
+      assert result == [{:read, "/a.txt"}, {:write, "/b.txt", "data"}]
+    end
+  end
 end

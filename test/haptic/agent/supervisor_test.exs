@@ -1472,4 +1472,50 @@ defmodule Haptic.Agent.SupervisorTest do
       GenServer.stop(pid)
     end
   end
+
+  describe "execute_tool/2" do
+    test "reads file within sandbox" do
+      temp_dir = System.tmp_dir() <> "/haptic-xt-#{System.unique_integer([:positive])}"
+      File.mkdir_p!(temp_dir)
+      file_path = Path.join(temp_dir, "test.txt")
+      File.write!(file_path, "hello")
+
+      on_exit(fn -> File.rm_rf!(temp_dir) end)
+
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: temp_dir})
+      assert {:ok, "hello"} = Supervisor.execute_tool(pid, {:read, file_path})
+      GenServer.stop(pid)
+    end
+
+    test "rejects read outside sandbox" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp"})
+      assert {:error, :sandbox_violation} = Supervisor.execute_tool(pid, {:read, "/etc/passwd"})
+      GenServer.stop(pid)
+    end
+
+    test "writes file within sandbox" do
+      temp_dir = System.tmp_dir() <> "/haptic-xw-#{System.unique_integer([:positive])}"
+      File.mkdir_p!(temp_dir)
+      file_path = Path.join(temp_dir, "out.txt")
+
+      on_exit(fn -> File.rm_rf!(temp_dir) end)
+
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: temp_dir})
+      assert :ok = Supervisor.execute_tool(pid, {:write, file_path, "content"})
+      assert File.read!(file_path) == "content"
+      GenServer.stop(pid)
+    end
+
+    test "rejects write outside sandbox" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp"})
+      assert {:error, :sandbox_violation} = Supervisor.execute_tool(pid, {:write, "/etc/evil", "bad"})
+      GenServer.stop(pid)
+    end
+
+    test "returns error when sandbox_path is nil" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
+      assert {:error, :sandbox_violation} = Supervisor.execute_tool(pid, {:read, "/any/file"})
+      GenServer.stop(pid)
+    end
+  end
 end

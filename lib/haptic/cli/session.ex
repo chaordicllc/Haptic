@@ -9,9 +9,6 @@ defmodule Haptic.CLI.Session do
 
   defstruct [:ollama_pid, :supervisor_pid, :model, :history]
 
-  @doc """
-  Starts a session. Returns a `%__MODULE__{}` to pass to `loop/1`.
-  """
   def start(model, mode) do
     {:ok, _} = Application.ensure_all_started(:haptic)
 
@@ -26,29 +23,15 @@ defmodule Haptic.CLI.Session do
     }
   end
 
-  @doc """
-  Runs one turn of the REPL: reads input, processes it, returns updated session.
-  """
   def turn(session, input, output_fn \\ &IO.write/1, log_fn \\ &IO.puts/1) do
     cmd = parse_command(input)
 
     case cmd do
-      {:exit} ->
-        {:exit, session}
-
-      {:help} ->
-        output_fn.(help_text())
-        {:continue, session}
-
-      {:mode, mode_str} ->
-        handle_mode(session, mode_str, log_fn)
-
-      {:unknown, _cmd} ->
-        log_fn.("Unknown command: #{input}")
-        {:continue, session}
-
-      {:prompt} ->
-        handle_prompt(session, input, output_fn, log_fn)
+      {:exit} -> {:exit, session}
+      {:help} -> output_fn.(help_text()); {:continue, session}
+      {:mode, mode_str} -> handle_mode(session, mode_str, log_fn)
+      {:unknown, _cmd} -> log_fn.("Unknown command: #{input}"); {:continue, session}
+      {:prompt} -> handle_prompt(session, input, output_fn, log_fn)
     end
   end
 
@@ -56,20 +39,12 @@ defmodule Haptic.CLI.Session do
     trimmed = String.trim(input)
 
     cond do
-      trimmed in ["/exit", ""] ->
-        {:exit}
-
-      trimmed == "/help" ->
-        {:help}
-
+      trimmed in ["/exit", ""] -> {:exit}
+      trimmed == "/help" -> {:help}
       String.starts_with?(trimmed, "/mode ") ->
         {:mode, String.replace_prefix(trimmed, "/mode ", "") |> String.trim()}
-
-      String.starts_with?(trimmed, "/") ->
-        {:unknown, trimmed}
-
-      true ->
-        {:prompt}
+      String.starts_with?(trimmed, "/") -> {:unknown, trimmed}
+      true -> {:prompt}
     end
   end
 
@@ -95,20 +70,15 @@ defmodule Haptic.CLI.Session do
 
     case Haptic.Agent.Supervisor.validate_prompt(session.supervisor_pid, prompt) do
       :ok ->
-        stream_id = "session-#{System.unique_integer([:positive])}"
+        response = stream_and_collect(prompt, output_fn)
 
-        {:ok, _streamer_pid} =
-          Haptic.Inference.Ollama.stream_generate(prompt, stream_id: stream_id)
+        history = session.history ++ [
+          %{role: :user, content: input},
+          %{role: :assistant, content: response}
+        ]
 
-        :ok = Haptic.Inference.Streamer.subscribe(stream_id, self())
-
-        response = collect_response(stream_id, output_fn, "")
-
-        Haptic.Inference.Streamer.stop(stream_id)
-
-        updated_session = execute_tool_requests(session, response, input, output_fn, log_fn)
-
-        {:continue, updated_session}
+        session = process_tool_requests(%{session | history: history}, response, output_fn, log_fn)
+        {:continue, session}
 
       {:error, reason} ->
         log_fn.("Error: #{inspect(reason)}")
@@ -116,47 +86,62 @@ defmodule Haptic.CLI.Session do
     end
   end
 
-  defp execute_tool_requests(session, response, input, output_fn, log_fn) do
-    tool_calls = parse_tool_requests(response)
+  defp process_tool_requests(session, response, output_fn, log_fn) do
+    case parse_tool_requests(response) do
+      [] ->
+        session
 
-    if tool_calls == [] do
-      history = session.history ++ [
-        %{role: :user, content: input},
-        %{role: :assistant, content: response}
-      ]
+      tool_calls ->
+        log_fn.("→ Running #{length(tool_calls)} tool(s)...")
 
-      %{session | history: history}
-    else
-      results =
-        Enum.map(tool_calls, fn tool_call ->
-          log_fn.("→ Tool: #{format_tool(tool_call)}")
+        results =
+          Enum.map(tool_calls, fn tool_call ->
+            log_fn.("  #{log_tool_call(tool_call)}")
 
-          case Haptic.Agent.Supervisor.execute_tool(session.supervisor_pid, tool_call) do
-            {:ok, result} -> "result: #{result}"
-            {:error, reason} -> "error: #{inspect(reason)}"
-          end
-        end)
+            case Haptic.Agent.Supervisor.execute_tool(session.supervisor_pid, tool_call) do
+              {:ok, result} -> "result: #{result}"
+              {:error, reason} -> "error: #{inspect(reason)}"
+            end
+          end)
 
-      tool_output = Enum.join(results, "\n")
+        re_prompt = build_tool_results_prompt(response, results)
+        next_response = stream_and_collect(re_prompt, output_fn)
 
-      re_prompt = "#{response}\n\nTool results:\n#{tool_output}\n\nContinue based on the results above."
-      stream_id = "session-#{System.unique_integer([:positive])}"
-      {:ok, _sp} = Haptic.Inference.Ollama.stream_generate(re_prompt, stream_id: stream_id)
-      :ok = Haptic.Inference.Streamer.subscribe(stream_id, self())
-      final_response = collect_response(stream_id, output_fn, "")
-      Haptic.Inference.Streamer.stop(stream_id)
-
-      history = session.history ++ [
-        %{role: :user, content: input},
-        %{role: :assistant, content: final_response}
-      ]
-
-      %{session | history: history}
+        history = session.history ++ [%{role: :assistant, content: next_response}]
+        process_tool_requests(%{session | history: history}, next_response, output_fn, log_fn)
     end
   end
 
-  defp parse_tool_requests(response) do
-    ~r/\[tool:\s*(read|write)\s+(.+?)\]/r
+  defp stream_and_collect(prompt, output_fn) do
+    stream_id = "session-#{System.unique_integer([:positive])}"
+
+    {:ok, _sp} = Haptic.Inference.Ollama.stream_generate(prompt, stream_id: stream_id)
+    :ok = Haptic.Inference.Streamer.subscribe(stream_id, self())
+    response = collect_response(stream_id, output_fn, "")
+    Haptic.Inference.Streamer.stop(stream_id)
+
+    response
+  end
+
+  defp collect_response(stream_id, output_fn, acc) do
+    receive do
+      {:stream_end, ^stream_id} -> acc
+      {:stream_token, ^stream_id, token} ->
+        output_fn.(token)
+        collect_response(stream_id, output_fn, acc <> token)
+      %{token: "", stream_id: ^stream_id} -> acc
+      %{token: token, stream_id: ^stream_id} ->
+        output_fn.(token)
+        collect_response(stream_id, output_fn, acc <> token)
+    after
+      30000 ->
+        output_fn.("\n[Timeout waiting for tokens]")
+        acc
+    end
+  end
+
+  def parse_tool_requests(response) do
+    ~r/\[tool:\s*(read|write)\s+([^\]]+)\]/
     |> Regex.scan(response, capture: :all_but_first)
     |> Enum.map(fn
       ["read", path] -> {:read, String.trim(path)}
@@ -166,29 +151,11 @@ defmodule Haptic.CLI.Session do
     end)
   end
 
-  defp format_tool({:read, path}), do: "read #{path}"
-  defp format_tool({:write, path, _}), do: "write #{path}"
+  defp log_tool_call({:read, path}), do: "read #{path}"
+  defp log_tool_call({:write, path, _}), do: "write #{path}"
 
-  defp collect_response(stream_id, output_fn, acc) do
-    receive do
-      {:stream_end, ^stream_id} ->
-        acc
-
-      {:stream_token, ^stream_id, token} ->
-        output_fn.(token)
-        collect_response(stream_id, output_fn, acc <> token)
-
-      %{token: "", stream_id: ^stream_id} ->
-        acc
-
-      %{token: token, stream_id: ^stream_id} ->
-        output_fn.(token)
-        collect_response(stream_id, output_fn, acc <> token)
-    after
-      30000 ->
-        output_fn.("\n[Timeout waiting for tokens]")
-        acc
-    end
+  defp build_tool_results_prompt(response, results) do
+    "#{response}\n\nTool results:\n#{Enum.join(results, "\n")}\n\nContinue."
   end
 
   defp help_text do
@@ -207,15 +174,9 @@ defmodule Haptic.CLI.Session do
   def build_prompt(input, history) do
     context =
       history
-      |> Enum.map(fn %{role: role, content: content} ->
-        "[#{role}]: #{content}"
-      end)
+      |> Enum.map(fn %{role: role, content: content} -> "[#{role}]: #{content}" end)
       |> Enum.join("\n")
 
-    if context == "" do
-      input
-    else
-      "#{context}\n[user]: #{input}"
-    end
+    if context == "" do input else "#{context}\n[user]: #{input}" end
   end
 end

@@ -378,14 +378,28 @@ defmodule Haptic.Agent.Supervisor do
 
   @impl true
   def handle_call({:execute_tool, {:read, path}}, _from, state) do
-    result = handle_call({:read_file, path}, nil, state)
-    {:reply, elem(result, 1), state}
+    case Haptic.Sandbox.PathValidator.valid_within_sandbox?(path, state.sandbox_path) do
+      true ->
+        case File.read(path) do
+          {:ok, content} -> {:reply, {:ok, content}, state}
+          {:error, reason} -> {:reply, {:error, reason}, state}
+        end
+      false ->
+        {:reply, {:error, :sandbox_violation}, state}
+    end
   end
 
   @impl true
   def handle_call({:execute_tool, {:write, path, content}}, _from, state) do
-    result = handle_call({:write_file, path, content}, nil, state)
-    {:reply, elem(result, 1), state}
+    case Haptic.Sandbox.PathValidator.valid_within_sandbox?(path, state.sandbox_path) do
+      true ->
+        case File.write(path, content) do
+          :ok -> {:reply, :ok, state}
+          {:error, reason} -> {:reply, {:error, reason}, state}
+        end
+      false ->
+        {:reply, {:error, :sandbox_violation}, state}
+    end
   end
 
   @impl true
