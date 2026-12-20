@@ -318,11 +318,7 @@ defmodule Haptic.Sandbox.Manager do
 
     if File.dir?(sandbox_path) do
       Logger.warning("Removing partial worktree after failed creation: #{sandbox_path}")
-
-      case File.rm_rf(sandbox_path) do
-        :ok -> :ok
-        {:error, reason} -> Logger.warning("Failed to remove partial worktree: #{reason}")
-      end
+      File.rm_rf(sandbox_path)
     end
   end
 

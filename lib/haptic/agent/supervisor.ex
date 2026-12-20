@@ -258,50 +258,6 @@ defmodule Haptic.Agent.Supervisor do
   end
 
   @impl true
-  def terminate(_reason, state) do
-    cancel_babysit_timers()
-
-    if state.sandbox_path && state.agent_id && state.agent_id != "unknown" do
-      Lock.release(state.sandbox_path, state.agent_id)
-    end
-
-    :ok
-  end
-
-  @impl true
-  def handle_info({:babysit_timeout, :warn_23h}, %{mode: :babysit} = state) do
-    Logger.warning("Babysit mode: 23 hours elapsed — human review recommended",
-      agent_id: state.agent_id
-    )
-    {:noreply, state}
-  end
-
-  def handle_info({:babysit_timeout, :warn_23h}, state) do
-    {:noreply, state}
-  end
-
-  @impl true
-  def handle_info({:babysit_timeout, :warn_23_5h}, %{mode: :babysit} = state) do
-    Logger.warning("Babysit mode: 23.5 hours elapsed — final warning, escalation imminent",
-      agent_id: state.agent_id
-    )
-    {:noreply, state}
-  end
-
-  def handle_info({:babysit_timeout, :warn_23_5h}, state) do
-    {:noreply, state}
-  end
-
-  @impl true
-  def handle_info({:babysit_timeout, :escalate}, %{mode: :babysit} = state) do
-    {:stop, {:babysit_timeout, state.agent_id}, state}
-  end
-
-  def handle_info({:babysit_timeout, :escalate}, state) do
-    {:noreply, state}
-  end
-
-  @impl true
   def handle_call({:update_mode, new_mode}, _from, state) do
     case validate_mode(new_mode) do
       {:ok, mode} ->
@@ -364,13 +320,15 @@ defmodule Haptic.Agent.Supervisor do
   @impl true
   def handle_call({:validate_prompt, _prompt}, _from, %{mode: mode} = state)
       when mode in [:delegate, :babysit] do
+    state = Haptic.Agent.State.add_goal(state, "processing prompt")
     {:reply, :ok, state}
   end
 
   @impl true
   def handle_call({:validate_prompt, _prompt}, _from, state) do
     if state.sandbox_path do
-      {:reply, :ok, state}
+      new_state = Haptic.Agent.State.add_goal(state, "processing prompt")
+      {:reply, :ok, new_state}
     else
       {:reply, {:error, :no_sandbox}, state}
     end
@@ -380,6 +338,7 @@ defmodule Haptic.Agent.Supervisor do
   def handle_call({:execute_tool, {:read, path}}, _from, state) do
     case Haptic.Sandbox.PathValidator.valid_within_sandbox?(path, state.sandbox_path) do
       true ->
+        state = Haptic.Agent.State.add_decision(state, "reading #{path}")
         case File.read(path) do
           {:ok, content} -> {:reply, {:ok, content}, state}
           {:error, reason} -> {:reply, {:error, reason}, state}
@@ -393,6 +352,7 @@ defmodule Haptic.Agent.Supervisor do
   def handle_call({:execute_tool, {:write, path, content}}, _from, state) do
     case Haptic.Sandbox.PathValidator.valid_within_sandbox?(path, state.sandbox_path) do
       true ->
+        state = Haptic.Agent.State.add_decision(state, "writing #{path}")
         case File.write(path, content) do
           :ok -> {:reply, :ok, state}
           {:error, reason} -> {:reply, {:error, reason}, state}
@@ -456,7 +416,51 @@ defmodule Haptic.Agent.Supervisor do
     {:noreply, new_state}
   end
 
-   defp validate_mode(mode) when mode in [:babysit, :delegate, :autonomous], do: {:ok, mode}
+  @impl true
+  def terminate(_reason, state) do
+    cancel_babysit_timers()
+
+    if state.sandbox_path && state.agent_id && state.agent_id != "unknown" do
+      Lock.release(state.sandbox_path, state.agent_id)
+    end
+
+    :ok
+  end
+
+  @impl true
+  def handle_info({:babysit_timeout, :warn_23h}, %{mode: :babysit} = state) do
+    Logger.warning("Babysit mode: 23 hours elapsed — human review recommended",
+      agent_id: state.agent_id
+    )
+    {:noreply, state}
+  end
+
+  def handle_info({:babysit_timeout, :warn_23h}, state) do
+    {:noreply, state}
+  end
+
+  @impl true
+  def handle_info({:babysit_timeout, :warn_23_5h}, %{mode: :babysit} = state) do
+    Logger.warning("Babysit mode: 23.5 hours elapsed — final warning, escalation imminent",
+      agent_id: state.agent_id
+    )
+    {:noreply, state}
+  end
+
+  def handle_info({:babysit_timeout, :warn_23_5h}, state) do
+    {:noreply, state}
+  end
+
+  @impl true
+  def handle_info({:babysit_timeout, :escalate}, %{mode: :babysit} = state) do
+    {:stop, {:babysit_timeout, state.agent_id}, state}
+  end
+
+  def handle_info({:babysit_timeout, :escalate}, state) do
+    {:noreply, state}
+  end
+
+  defp validate_mode(mode) when mode in [:babysit, :delegate, :autonomous], do: {:ok, mode}
   defp validate_mode(_), do: {:error, :invalid_mode}
 
   defp handle_violation(state, path, operation) do

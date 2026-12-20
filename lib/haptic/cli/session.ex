@@ -7,6 +7,8 @@ defmodule Haptic.CLI.Session do
   injected so any CLI wrapper (Mix task, Burrito binary) can use this.
   """
 
+  require Logger
+
   defstruct [:ollama_pid, :supervisor_pid, :model, :history]
 
   def start(model, mode) do
@@ -29,6 +31,8 @@ defmodule Haptic.CLI.Session do
     case cmd do
       {:exit} -> {:exit, session}
       {:help} -> output_fn.(help_text()); {:continue, session}
+      {:state} -> show_state(session, output_fn); {:continue, session}
+      {:clear} -> {:continue, %{session | history: []}}
       {:mode, mode_str} -> handle_mode(session, mode_str, log_fn)
       {:unknown, _cmd} -> log_fn.("Unknown command: #{input}"); {:continue, session}
       {:prompt} -> handle_prompt(session, input, output_fn, log_fn)
@@ -41,6 +45,8 @@ defmodule Haptic.CLI.Session do
     cond do
       trimmed in ["/exit", ""] -> {:exit}
       trimmed == "/help" -> {:help}
+      trimmed == "/state" -> {:state}
+      trimmed == "/clear" -> {:clear}
       String.starts_with?(trimmed, "/mode ") ->
         {:mode, String.replace_prefix(trimmed, "/mode ", "") |> String.trim()}
       String.starts_with?(trimmed, "/") -> {:unknown, trimmed}
@@ -171,12 +177,52 @@ defmodule Haptic.CLI.Session do
     """
   end
 
+  defp show_state(session, output_fn) do
+    state = Haptic.Agent.Supervisor.get_state(session.supervisor_pid)
+    map = Haptic.Agent.State.to_map(state)
+
+    decision_lines =
+      if map.decision_tree == [] do
+        []
+      else
+        ["Decision tree:"] ++ Enum.map(map.decision_tree, &"  - #{inspect(&1)}")
+      end
+
+    goal_lines =
+      if map.goals == [] do
+        []
+      else
+        ["Goals:"] ++ Enum.map(map.goals, &"  - #{inspect(&1)}")
+      end
+
+    output_fn.(
+      "Mode: #{map.mode}\n" <>
+      "Status: #{map.agent_status}\n" <>
+      "Sandbox: #{map.sandbox_path || "none"}\n" <>
+      "History: #{length(session.history)} turns" <>
+      (if decision_lines == [], do: "", else: "\n" <> Enum.join(decision_lines, "\n")) <>
+      (if goal_lines == [], do: "", else: "\n" <> Enum.join(goal_lines, "\n"))
+    )
+  end
+
   def build_prompt(input, history) do
+    trimmed = trim_history(history)
     context =
-      history
+      trimmed
       |> Enum.map(fn %{role: role, content: content} -> "[#{role}]: #{content}" end)
       |> Enum.join("\n")
 
     if context == "" do input else "#{context}\n[user]: #{input}" end
+  end
+
+  defp trim_history(history) do
+    total = history |> Enum.map(&String.length(&1.content)) |> Enum.sum()
+
+    if total <= 4096 do
+      history
+    else
+      Logger.info("Trimming conversation history (#{total} chars, limit 4096)")
+      trim_history(Enum.drop(history, 2))
+    end
   end
 end

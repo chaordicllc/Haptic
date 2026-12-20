@@ -1,6 +1,5 @@
 defmodule Haptic.Inference.Cache do
   @table :inference_cache
-  @cache_file "inference_cache"
   @default_ttl :timer.hours(1)
 
   def start_link(_opts \\ []) do

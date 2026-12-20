@@ -102,4 +102,14 @@ defmodule Haptic.CLI.SessionTest do
       assert result == [{:read, "/a.txt"}, {:write, "/b.txt", "data"}]
     end
   end
+
+  describe "parse_command/1 — S3 commands" do
+    test "/state returns state" do
+      assert Session.parse_command("/state") == {:state}
+    end
+
+    test "/clear returns clear" do
+      assert Session.parse_command("/clear") == {:clear}
+    end
+  end
 end

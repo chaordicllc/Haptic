@@ -45,7 +45,7 @@ defmodule Mix.Tasks.Haptic.Session do
       line ->
         input = String.trim(line)
 
-        case Haptic.CLI.Session.turn(session, input, &IO.write/1, &Mix.shell().info/1) do
+        case Haptic.CLI.Session.turn(session, input, &IO.write/1, fn msg -> Mix.shell().info(msg) end) do
           {:exit, _session} ->
             session
 

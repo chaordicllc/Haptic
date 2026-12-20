@@ -1,5 +1,5 @@
 ---
-status: draft
+status: built
 id: 37
 type: story
 title: Context Management and State Display
@@ -20,11 +20,11 @@ The session manages conversation context (trimming at 4096 characters, `/clear`)
 
 ## Acceptance Criteria
 
-- REQ-05: WHEN a user enters `/state`, the system shall display the agent's mode, status, sandbox path, and decision tree.
-- REQ-06: WHEN conversation history exceeds 4096 characters, the system shall remove the oldest user/assistant pair before sending the next prompt.
-- REQ-08: WHEN the supervisor completes a processing step, it shall record the step in the decision tree.
-- INV-2: The session shall display agent state on `/state`.
-- INV-3: Context shall not exceed 4096 characters without trimming.
+- [x] REQ-05: WHEN a user enters `/state`, the system shall display the agent's mode, status, sandbox path, and decision tree.
+- [x] REQ-06: WHEN conversation history exceeds 4096 characters, the system shall remove the oldest user/assistant pair before sending the next prompt.
+- [x] REQ-08: WHEN the supervisor completes a processing step, it shall record the step in the decision tree.
+- [x] INV-2: The session shall display agent state on `/state`.
+- [x] INV-3: Context shall not exceed 4096 characters without trimming.
 
 ## Implementation Notes
 
