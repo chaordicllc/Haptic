@@ -27,6 +27,10 @@ defmodule Haptic.CLI.SessionTest do
     test "plain text returns prompt" do
       assert Session.parse_command("hello") == {:prompt}
     end
+
+    test "/help returns help" do
+      assert Session.parse_command("/help") == {:help}
+    end
   end
 
   describe "turn/4 with mocked IO" do
@@ -61,6 +65,20 @@ defmodule Haptic.CLI.SessionTest do
 
       assert {:continue, ^session} = Session.turn(session, "/mode badmode", &IO.write/1, log_fn)
       assert_received {:log, "Invalid mode. Use: babysit, delegate, or autonomous"}
+    end
+  end
+
+  describe "build_prompt/2" do
+    test "returns input when history is empty" do
+      assert Session.build_prompt("hello", []) == "hello"
+    end
+
+    test "includes history when present" do
+      history = [%{role: :user, content: "first"}, %{role: :assistant, content: "ok"}]
+      result = Session.build_prompt("second", history)
+      assert result =~ "[user]: first"
+      assert result =~ "[assistant]: ok"
+      assert result =~ "[user]: second"
     end
   end
 end

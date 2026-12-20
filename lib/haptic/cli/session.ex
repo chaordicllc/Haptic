@@ -36,6 +36,10 @@ defmodule Haptic.CLI.Session do
       {:exit} ->
         {:exit, session}
 
+      {:help} ->
+        output_fn.(help_text())
+        {:continue, session}
+
       {:mode, mode_str} ->
         handle_mode(session, mode_str, log_fn)
 
@@ -54,6 +58,9 @@ defmodule Haptic.CLI.Session do
     cond do
       trimmed in ["/exit", ""] ->
         {:exit}
+
+      trimmed == "/help" ->
+        {:help}
 
       String.starts_with?(trimmed, "/mode ") ->
         {:mode, String.replace_prefix(trimmed, "/mode ", "") |> String.trim()}
@@ -99,13 +106,12 @@ defmodule Haptic.CLI.Session do
 
         Haptic.Inference.Streamer.stop(stream_id)
 
-        history = [
+        updated_history = session.history ++ [
           %{role: :user, content: input},
           %{role: :assistant, content: response}
-          | session.history
         ]
 
-        {:continue, %{session | history: history}}
+        {:continue, %{session | history: updated_history}}
 
       {:error, reason} ->
         log_fn.("Error: #{inspect(reason)}")
@@ -122,13 +128,12 @@ defmodule Haptic.CLI.Session do
         output_fn.(token)
         collect_response(stream_id, output_fn, acc <> token)
 
+      %{token: "", stream_id: ^stream_id} ->
+        acc
+
       %{token: token, stream_id: ^stream_id} ->
-        if token == "" do
-          acc
-        else
-          output_fn.(token)
-          collect_response(stream_id, output_fn, acc <> token)
-        end
+        output_fn.(token)
+        collect_response(stream_id, output_fn, acc <> token)
     after
       30000 ->
         output_fn.("\n[Timeout waiting for tokens]")
@@ -136,13 +141,25 @@ defmodule Haptic.CLI.Session do
     end
   end
 
-  defp build_prompt(input, history) do
+  defp help_text do
+    ~s"""
+    Commands:
+      /mode <babysit|delegate|autonomous>  Switch execution mode
+      /state                               Show agent state
+      /clear                               Reset conversation history
+      /help                                Show this help
+      /exit                                Exit the session
+
+    Type any text to send a prompt to the agent.
+    """
+  end
+
+  def build_prompt(input, history) do
     context =
       history
       |> Enum.map(fn %{role: role, content: content} ->
         "[#{role}]: #{content}"
       end)
-      |> Enum.reverse()
       |> Enum.join("\n")
 
     if context == "" do

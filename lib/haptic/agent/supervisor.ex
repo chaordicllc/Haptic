@@ -46,17 +46,6 @@ defmodule Haptic.Agent.Supervisor do
 
   require Logger
 
-  @doc """
-  Validates whether a prompt can be processed in the current mode.
-
-  In :delegate and :babysit modes, the supervisor allows all prompts.
-  In :autonomous mode, prompts are validated against sandbox rules.
-  Returns `:ok` or `{:error, reason}`.
-  """
-  def validate_prompt(pid, prompt) do
-    GenServer.call(pid, {:validate_prompt, prompt})
-  end
-
   # Timer constants for babysit mode
   @babysit_warn_23h_ms 23 * 60 * 60 * 1000
   @babysit_warn_23_5h_ms 23 * 60 * 60 * 1000 + 30 * 60 * 1000
@@ -379,7 +368,7 @@ defmodule Haptic.Agent.Supervisor do
   end
 
   @impl true
-  def handle_call({:validate_prompt, prompt}, _from, state) do
+  def handle_call({:validate_prompt, _prompt}, _from, state) do
     if state.sandbox_path do
       {:reply, :ok, state}
     else
@@ -499,6 +488,21 @@ defmodule Haptic.Agent.Supervisor do
   or `{:error, reason}` for file read errors.
 
   In autonomous mode, the supervisor stops on sandbox violations.
+
+  ## Examples
+
+      iex> {:ok, pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
+      iex> Haptic.Agent.Supervisor.read_file(pid, "/tmp/sandbox/file.txt")
+      {:ok, "...file content..."}
+
+  """
+  @spec validate_prompt(pid(), String.t()) :: :ok | {:error, term()}
+  def validate_prompt(pid, prompt) do
+    GenServer.call(pid, {:validate_prompt, prompt})
+  end
+
+  @doc """
+  Reads a file from the sandbox, validating the path against the sandbox boundary.
 
   ## Examples
 

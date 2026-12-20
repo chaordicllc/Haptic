@@ -809,6 +809,36 @@ defmodule Haptic.Agent.SupervisorTest do
     end
   end
 
+  describe "validate_prompt/2" do
+    test "returns :ok in :delegate mode" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
+      assert :ok = Supervisor.validate_prompt(pid, "any prompt")
+      GenServer.stop(pid)
+    end
+
+    test "returns :ok in :babysit mode" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :babysit})
+      assert :ok = Supervisor.validate_prompt(pid, "any prompt")
+      GenServer.stop(pid)
+    end
+
+    test "returns :ok in :autonomous mode with sandbox" do
+      temp_dir = System.tmp_dir() <> "/haptic-vp-#{System.unique_integer([:positive])}"
+      File.mkdir_p!(temp_dir)
+      on_exit(fn -> File.rm_rf!(temp_dir) end)
+
+      {:ok, pid} = Supervisor.start_link(%{mode: :autonomous, sandbox_path: temp_dir})
+      assert :ok = Supervisor.validate_prompt(pid, "any prompt")
+      GenServer.stop(pid)
+    end
+
+    test "returns :ok in :autonomous mode with fallback sandbox" do
+      {:ok, pid} = Supervisor.start_link(%{mode: :autonomous})
+      assert :ok = Supervisor.validate_prompt(pid, "any prompt")
+      GenServer.stop(pid)
+    end
+  end
+
   describe "read_file/2 - sandbox violation path consumption" do
     test "returns {:error, :sandbox_violation} for path outside sandbox" do
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
