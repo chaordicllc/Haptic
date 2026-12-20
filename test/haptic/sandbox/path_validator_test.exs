@@ -48,5 +48,16 @@ defmodule Haptic.Sandbox.PathValidatorTest do
     test "rescue on invalid input that raises during expansion" do
       assert PathValidator.valid_within_sandbox?("", "") == false
     end
+
+    test "path with .. segment exercises parent-directory normalization" do
+      assert PathValidator.valid_within_sandbox?("/sandbox/agent/subdir/../../outside.txt", "/sandbox/agent") == false
+      assert PathValidator.valid_within_sandbox?("/sandbox/agent/../../sandbox/agent/file.txt", "/sandbox/agent") == true
+      assert PathValidator.valid_within_sandbox?("/sandbox/../sandbox/agent/file.txt", "/sandbox/agent") == true
+      assert PathValidator.valid_within_sandbox?("/sandbox/agent/../other/file.txt", "/sandbox/agent") == false
+    end
+
+    test "rescue clause in valid_within_sandbox? on Path.expand failure" do
+      assert PathValidator.valid_within_sandbox?(:not_a_string, "/sandbox/agent") == false
+    end
   end
 end

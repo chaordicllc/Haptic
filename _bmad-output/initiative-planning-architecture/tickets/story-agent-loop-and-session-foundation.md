@@ -20,10 +20,10 @@ The CLI session currently sends prompts directly to Ollama, bypassing the agent 
 
 ## Acceptance Criteria
 
-- REQ-01: WHEN `mix haptic.session` runs, the system shall start the supervisor and present a prompt within 2 seconds.
-- REQ-02: WHEN the user submits a prompt, the supervisor shall process it and return a response through its state machine.
-- REQ-03: WHEN the supervisor generates a response, the system shall stream tokens to the terminal as they arrive.
-- REQ-07: The session shall support `/mode`, `/help`, and `/exit` commands.
+- [x] REQ-01: WHEN `mix haptic.session` runs, the system shall start the supervisor and present a prompt within 2 seconds.
+- [x] REQ-02: WHEN the user submits a prompt, the supervisor shall process it and return a response through its state machine.
+- [x] REQ-03: WHEN the supervisor generates a response, the system shall stream tokens to the terminal as they arrive.
+- [x] REQ-07: The session shall support `/mode`, `/help`, and `/exit` commands.
 
 ## Implementation Notes
 

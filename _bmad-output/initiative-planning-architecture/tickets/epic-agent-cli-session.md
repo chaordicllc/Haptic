@@ -60,12 +60,12 @@ Veteran engineers can start a CLI session and delegate real work to the agent â€
 
 ## Done when
 
-- [ ] Session starts, accepts prompts, routes through supervisor, streams tokens (S1)
-- [ ] Agent reads and writes sandbox files in response to prompts (S2)
+- [x] Session starts, accepts prompts, routes through supervisor, streams tokens (S1)
+- [x] Agent reads and writes sandbox files in response to prompts (S2)
 - [ ] `/state` displays mode, sandbox path, and decision tree (S3)
 - [ ] Context is trimmed at 4096 characters, `/clear` resets history (S3)
-- [ ] All session commands work: `/mode`, `/state`, `/clear`, `/help`, `/exit` (S1)
-- [ ] Session starts in <2s (OKR-1 pass)
+- [x] All session commands work: `/mode`, `/help`, `/exit` (S1)
+- [x] Session starts in <2s (OKR-1 pass)
 
 ## Boundaries
 

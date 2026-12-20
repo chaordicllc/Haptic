@@ -89,6 +89,47 @@ defmodule Haptic.Sandbox.RuleEvaluatorTest do
     end
   end
 
+  describe "do_parse_diff_stat/1" do
+    test "returns zeroes for nil last_line (empty diff output)" do
+      result = RuleEvaluator.do_parse_diff_stat("")
+      assert result == %{file_count: 0, insertions: 0, deletions: 0, total_size: 0}
+    end
+
+    test "parses diff stat with only insertions" do
+      output = " 1 file changed, 3 insertions(+)"
+      result = RuleEvaluator.do_parse_diff_stat(output)
+      assert result.file_count == 1
+      assert result.insertions == 3
+      assert result.deletions == 0
+    end
+
+    test "parse_change_counts captures deletion regex branch" do
+      output = " 1 file changed, 2 deletions(-)"
+      result = RuleEvaluator.do_parse_diff_stat(output)
+      assert result.file_count == 1
+      assert result.insertions == 0
+      assert result.deletions == 2
+    end
+
+    test "parse_change_counts captures both insertions and deletions" do
+      output = " 1 file changed, 5 insertions(+), 3 deletions(-)"
+      result = RuleEvaluator.do_parse_diff_stat(output)
+      assert result.insertions == 5
+      assert result.deletions == 3
+    end
+  end
+
+  describe "evaluate/3 — clean repo state" do
+    test "returns :ok for a git repo with no changes at HEAD" do
+      in_temp_repo fn repo_path ->
+        rules = Rules.new(max_commits_per_pr: 10, max_file_count: 50)
+        created_at = System.os_time(:second)
+
+        assert :ok = RuleEvaluator.evaluate(repo_path, created_at, rules)
+      end
+    end
+  end
+
   defp in_temp_repo(fun) do
     path = Path.join(System.tmp_dir(), "rule_eval_test_#{System.unique_integer([:positive])}")
     File.mkdir_p!(path)

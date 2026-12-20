@@ -683,4 +683,48 @@ defmodule Haptic.ConfigTest do
       assert length(result) == 1
     end
   end
+
+  describe "config file I/O error — read-only config dir" do
+    setup do
+      config_path = Path.join(["config", "haptic.config.exs"])
+
+      original_content =
+        case File.read(config_path) do
+          {:ok, content} -> content
+          {:error, _} -> nil
+        end
+
+      # Make config dir read-only to force file write errors
+      File.chmod!("config", 0o444)
+
+      on_exit(fn ->
+        File.chmod!("config", 0o755)
+        if original_content do
+          File.write!(config_path, original_content)
+        else
+          File.rm(config_path)
+        end
+      end)
+
+      :ok
+    end
+
+    test "put/2 returns {:error, _} when persist_default_mode cannot write" do
+      result = Haptic.Config.put(:default_mode, :delegate)
+      assert {:error, msg} = result
+      assert msg =~ "Failed to persist config"
+    end
+
+    test "put/2 returns {:error, _} when persist_sandbox_base_dir cannot write" do
+      result = Haptic.Config.put(:sandbox_base_dir, "/tmp/test-sandbox")
+      assert {:error, msg} = result
+      assert msg =~ "Failed to persist config"
+    end
+
+    test "put/2 returns {:error, _} when persist_sandbox_rules cannot write" do
+      result = Haptic.Config.put(:sandbox_rules, [max_commits_per_pr: 10])
+      assert {:error, msg} = result
+      assert msg =~ "Failed to persist config"
+    end
+  end
 end

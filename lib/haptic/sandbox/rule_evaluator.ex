@@ -124,7 +124,8 @@ defmodule Haptic.Sandbox.RuleEvaluator do
     _ -> {:ok, 0}
   end
 
-  defp do_parse_diff_stat(output) when is_binary(output) do
+  @doc false
+  def do_parse_diff_stat(output) when is_binary(output) do
     lines = String.split(String.trim(output), "\n")
 
     case List.last(lines) do
@@ -139,14 +140,16 @@ defmodule Haptic.Sandbox.RuleEvaluator do
     end
   end
 
-  defp parse_file_count(line) do
+  @doc false
+  def parse_file_count(line) do
     case Regex.run(~r/(\d+) files? changed/, line) do
       [_, count] -> String.to_integer(count)
       nil -> 0
     end
   end
 
-  defp parse_change_counts(line) do
+  @doc false
+  def parse_change_counts(line) do
     insertions =
       case Regex.run(~r/(\d+) insertion/, line) do
         [_, count] -> String.to_integer(count)
