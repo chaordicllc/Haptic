@@ -1,0 +1,86 @@
+type = "tickets"
+version = "1.0"
+
+[[entry]]
+id = 1
+type = "story"
+title = "Autonomous Agent Loop"
+description = "The agent runs autonomously: system prompt drives it to work, decide next action, loop until it needs user input or completes the task. No manual go again per turn. Thinking and output stream in real time."
+verify = "Give Haptic a software task; it executes multiple turns without re-prompt, streaming each turn's thinking and output, and pauses only when it needs user input."
+covers = ["MVP-REQ-01", "MVP-REQ-02", "MVP-REQ-03"]
+okrs = ["OKR-MVP-1"]
+invariants = ["INV-MVP-1"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Bash Tool"
+description = "The agent can execute arbitrary bash commands, capture stdout and stderr, and receive the result in the agent loop. Supports sed, ls, git, and any other command-line tool."
+verify = "Agent runs a bash command (e.g., ls, git status) and receives the output in its next turn."
+covers = ["MVP-REQ-04"]
+okrs = ["OKR-MVP-1"]
+invariants = ["INV-MVP-1"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "File Read Tool"
+description = "The agent can read file contents through a dedicated Read tool (not through bash). Returns the full file content for any path in the working directory."
+verify = "Agent reads a file and receives its contents in the next turn."
+covers = ["MVP-REQ-05"]
+okrs = ["OKR-MVP-1"]
+invariants = ["INV-MVP-1"]
+after = [1]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "File Write Tool"
+description = "The agent can write file contents through a dedicated Write tool (not through bash). Creates new files or overwrites existing ones in the working directory."
+verify = "Agent writes a file and the file appears on disk with the correct content."
+covers = ["MVP-REQ-06"]
+okrs = ["OKR-MVP-1"]
+invariants = ["INV-MVP-1"]
+after = [1]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Glob and Grep Tools"
+description = "The agent can search for files by glob pattern and search file contents by regex via dedicated tools. Glob returns matching file paths; Grep returns matching lines with file paths and line numbers."
+verify = "Agent finds files by pattern (e.g., *.ex) and searches content by keyword, receiving results in the next turn."
+covers = ["MVP-REQ-07", "MVP-REQ-08"]
+okrs = ["OKR-MVP-1"]
+invariants = ["INV-MVP-1"]
+after = [1]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Autonomous Tool Iteration"
+description = "The agent autonomously chains tool calls: edit a file, run a command, check the result, and iterate. Each tool call result feeds into the next turn without manual re-prompt."
+verify = "Agent receives a task requiring multiple steps (edit → run → check → fix) and completes it without user intervention between steps."
+covers = ["MVP-REQ-09"]
+okrs = ["OKR-MVP-1"]
+invariants = ["INV-MVP-1"]
+after = [2, 3, 4, 5]
+hitl = false
+risk = "high"
+refine = true

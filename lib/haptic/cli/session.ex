@@ -55,7 +55,13 @@ defmodule Haptic.CLI.Session do
   end
 
   defp handle_mode(session, mode_str, log_fn) do
-    mode = String.to_existing_atom(mode_str)
+    mode =
+      case mode_str do
+        "babysit" -> :babysit
+        "delegate" -> :delegate
+        "autonomous" -> :autonomous
+        _ -> :invalid
+      end
 
     if mode in [:babysit, :delegate, :autonomous] do
       Haptic.Agent.Supervisor.update_mode(session.supervisor_pid, mode)
@@ -65,10 +71,6 @@ defmodule Haptic.CLI.Session do
       log_fn.("Invalid mode. Use: babysit, delegate, or autonomous")
       {:continue, session}
     end
-  rescue
-    _ ->
-      log_fn.("Invalid mode. Use: babysit, delegate, or autonomous")
-      {:continue, session}
   end
 
   defp handle_prompt(session, input, output_fn, log_fn) do

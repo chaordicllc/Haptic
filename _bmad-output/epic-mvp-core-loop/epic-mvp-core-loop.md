@@ -1,0 +1,87 @@
+---
+tracker_id: ""
+type: epic
+title: MVP Core Loop
+parent: ""
+covers: []
+okrs: ["OKR-MVP-1"]
+invariants: ["INV-MVP-1"]
+sources:
+  - "_bmad-output/company/haptic-v0.1-mvp-scope.md"
+companions: []
+after: []
+refined: true
+risk: medium
+---
+
+# MVP Core Loop
+
+## Description
+
+When this epic ships, Michael can open Haptic, give it a software task on a real codebase, watch it think and work autonomously through bash, and get a useful result — without intervening at every turn. The agent runs autonomously, uses dedicated tools (Bash, Read, Write, Glob, Grep), streams its thinking in real time, and iterates on its own output.
+
+## Outcome
+
+The founder switches from opencode to Haptic for his own side projects. Haptic does the basics any agentic coding harness does — autonomous multi-turn execution, tool use, streaming visibility, and code writing without manual intervention.
+
+## OKRs
+
+| ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Stories |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| OKR-MVP-1 | Dogfood readiness | Cannot use tools or execute autonomously | Completes a real software task end-to-end | Daily use for side projects | Preferred over opencode | Founder observation | S1–S6 |
+
+## Invariants
+
+- **INV-MVP-1 — No Sandbox Bypass:** Tool operations shall operate on the working directory without sandbox isolation (sandboxing deferred to post-MVP).
+
+## Requirements
+
+- **MVP-REQ-01 — Autonomous Turn Execution:** WHEN the agent receives a task, it shall execute turns autonomously until the task is complete or user input is required.
+- **MVP-REQ-02 — Streaming Visibility:** WHEN the agent processes a turn, the system shall stream its reasoning and actions to the user in real time.
+- **MVP-REQ-03 — User Input Pause:** WHEN the agent needs user input, the system shall pause and present the question to the user.
+- **MVP-REQ-04 — Bash Execution:** WHEN the agent requests a bash command, the system shall execute it and return stdout and stderr.
+- **MVP-REQ-05 — File Read:** WHEN the agent requests file contents, the system shall read the file and return its content.
+- **MVP-REQ-06 — File Write:** WHEN the agent requests a file write, the system shall write the content to the specified path.
+- **MVP-REQ-07 — Glob Search:** WHEN the agent requests a file pattern search, the system shall return all matching file paths.
+- **MVP-REQ-08 — Grep Search:** WHEN the agent requests a content search, the system shall return matching lines with file paths and line numbers.
+- **MVP-REQ-09 — Autonomous Iteration:** WHEN a tool call completes, the system shall feed the result back to the agent for the next autonomous turn without manual re-prompt.
+
+## Story Coverage Matrix
+
+| Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
+| --- | --- | --- | --- | --- |
+| **S1** | Autonomous Agent Loop | MVP-REQ-01, MVP-REQ-02, MVP-REQ-03 | INV-MVP-1 | OKR-MVP-1 |
+| **S2** | Bash Tool | MVP-REQ-04 | INV-MVP-1 | OKR-MVP-1 |
+| **S3** | File Read Tool | MVP-REQ-05 | INV-MVP-1 | OKR-MVP-1 |
+| **S4** | File Write Tool | MVP-REQ-06 | INV-MVP-1 | OKR-MVP-1 |
+| **S5** | Glob & Grep Tools | MVP-REQ-07, MVP-REQ-08 | INV-MVP-1 | OKR-MVP-1 |
+| **S6** | Autonomous Tool Iteration | MVP-REQ-09 | INV-MVP-1 | OKR-MVP-1 |
+
+## Done when
+
+- [ ] Agent accepts a software task and executes turns autonomously without manual re-prompt per turn (S1)
+- [ ] Agent uses Bash, Read, Write, Glob, and Grep tools during autonomous execution (S2–S5)
+- [ ] Agent streams thinking and output in real time during autonomous execution (S1)
+- [ ] Agent chains tool calls autonomously — edit file, run command, check result, iterate (S6)
+- [ ] Founder can dogfood Haptic on a real side-project task end-to-end (OKR-MVP-1 pass)
+
+## Boundaries
+
+- Non-goal: Memory or conversation persistence across sessions (post-MVP)
+- Non-goal: Multi-model routing or model selection (post-MVP)
+- Non-goal: Plugin or tool ecosystem (post-MVP)
+- Non-goal: Sandboxing or container isolation (post-MVP)
+- Non-goal: Burrito single-binary distribution (post-MVP)
+- Non-goal: Non-core tools (web fetch, API calls) (post-MVP)
+- Touch point: Existing CLI session infrastructure — `Haptic.CLI.Session` struct, supervisor loop
+- Touch point: Existing Ollama integration and token streaming from E03
+
+## References
+
+- MVP Scope — `_bmad-output/company/haptic-v0.1-mvp-scope.md`
+
+## Notes
+
+- Decision: Standalone epic scoped to exactly the four MVP capabilities from the v0.1 scope doc. The existing Planning & Architecture initiative's epics (sandboxing, memory, security, telemetry, multi-model routing) are all deferred to post-MVP.
+- Decision: Tools are built as dedicated implementations (not through a registry) — the full Tool System (E05) with registry, retry, rate limiting comes post-MVP.
+- Decision: No sandbox isolation for MVP (INV-MVP-1). All tool operations run in the working directory. Sandboxing comes in a later milestone.

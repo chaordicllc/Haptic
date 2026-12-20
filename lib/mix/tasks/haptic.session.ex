@@ -23,7 +23,14 @@ defmodule Mix.Tasks.Haptic.Session do
     {opts, _, _} = OptionParser.parse(args, switches: @switches, aliases: @aliases)
 
     model = Keyword.get(opts, :model, "mistral:7b")
-    mode = Keyword.get(opts, :mode, "delegate") |> String.to_existing_atom()
+    mode_str = Keyword.get(opts, :mode, "delegate")
+    mode =
+      case mode_str do
+        "babysit" -> :babysit
+        "delegate" -> :delegate
+        "autonomous" -> :autonomous
+        _ -> :delegate
+      end
 
     session = Haptic.CLI.Session.start(model, mode)
 

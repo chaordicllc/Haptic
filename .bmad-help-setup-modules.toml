@@ -1,0 +1,6 @@
+[modules."creative"]
+"record_folder" = "{project-root}/_bmad-output/creative"
+"voice_guide" = ""
+
+[modules."founder"]
+"record_folder" = "{project-root}/_bmad-output/company"
