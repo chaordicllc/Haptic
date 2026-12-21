@@ -51,6 +51,9 @@ defmodule Mix.Tasks.Haptic.Session do
       nil ->
         session
 
+      :eof ->
+        session
+
       line ->
         input = String.trim(line)
 

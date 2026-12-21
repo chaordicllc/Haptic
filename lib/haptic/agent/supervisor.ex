@@ -101,21 +101,25 @@ defmodule Haptic.Agent.Supervisor do
         {agent_id, sandbox_path} =
           case config[:sandbox_path] do
             nil ->
-              agent_id = :erlang.unique_integer([:positive])
-              sandbox_base = Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox")
+              if valid_mode == :autonomous do
+                {nil, File.cwd!()}
+              else
+                agent_id = :erlang.unique_integer([:positive])
+                sandbox_base = Application.get_env(:haptic, :sandbox_base_dir, System.tmp_dir() <> "/haptic-sandbox")
 
-              case config[:repo_url] do
-                nil ->
-                  {agent_id, Path.join(sandbox_base, "agent-#{agent_id}")}
+                case config[:repo_url] do
+                  nil ->
+                    {agent_id, Path.join(sandbox_base, "agent-#{agent_id}")}
 
-                repo_url ->
-                  case Haptic.Sandbox.Manager.create("#{agent_id}", repo_url) do
-                    {:ok, path} ->
-                      try_acquire_lock(path, agent_id)
-                      {agent_id, path}
+                  repo_url ->
+                    case Haptic.Sandbox.Manager.create("#{agent_id}", repo_url) do
+                      {:ok, path} ->
+                        try_acquire_lock(path, agent_id)
+                        {agent_id, path}
 
-                    {:error, _} -> {agent_id, Path.join(sandbox_base, "agent-#{agent_id}")}
-                  end
+                      {:error, _} -> {agent_id, Path.join(sandbox_base, "agent-#{agent_id}")}
+                    end
+                end
               end
 
             path ->
