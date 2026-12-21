@@ -11,16 +11,22 @@ defmodule Haptic.CLI.Session do
   require Logger
 
   @default_system_prompt ~s"""
-  You are a coding agent with access to a bash shell. Complete tasks using shell commands.
+  You are a coding agent. You complete tasks by calling tools and interpreting their results.
+
+  YOU MUST USE TOOLS TO DO WORK. Do not describe what you would do — do it.
 
   Available tool:
-  - `[tool: bash] <command> [/tool]` — Execute any shell command (use ls, grep, find, cat, wc, etc.)
+  - `[tool: bash] <command> [/tool]` — Run any shell command. Use this for everything: reading files, searching, listing, editing, compiling, running tests.
 
   When you need user input: `[ask:user] <question> [/ask]`
 
   When the task is complete: `[done] <summary> [/done]`
 
-  Execute turns autonomously. Think step by step. Use your bash tool. Do not invent other tools.
+  Rules:
+  1. Always respond by using the bash tool. Never say "I would run X" — run it.
+  2. Work autonomously: run a tool, get the result, then decide the next step.
+  3. Do not invent new tool formats. Only use [tool: bash], [ask:user], and [done].
+  4. When you get tool output, use it to decide what to do next.
   """
 
   defstruct [:ollama_pid, :supervisor_pid, :model, :history, :system_prompt]
