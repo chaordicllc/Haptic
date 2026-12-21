@@ -155,6 +155,21 @@ defmodule Haptic.Agent.Supervisor do
   end
 
   @doc """
+  Gets the current execution mode without returning the full state.
+
+  ## Examples
+
+      iex> {:ok, pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate})
+      iex> Haptic.Agent.Supervisor.get_mode(pid)
+      :delegate
+
+  """
+  @spec get_mode(pid()) :: mode()
+  def get_mode(pid) do
+    GenServer.call(pid, :get_mode)
+  end
+
+  @doc """
   Gets the current agent state formatted for visual display.
 
   Returns state with visual_state flag information.
@@ -255,6 +270,11 @@ defmodule Haptic.Agent.Supervisor do
   @impl true
   def handle_call(:get_state, _from, state) do
     {:reply, state, state}
+  end
+
+  @impl true
+  def handle_call(:get_mode, _from, state) do
+    {:reply, state.mode, state}
   end
 
   @impl true

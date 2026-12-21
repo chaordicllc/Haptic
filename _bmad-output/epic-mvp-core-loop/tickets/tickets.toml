@@ -84,3 +84,12 @@ after = [2, 3, 4, 5]
 hitl = false
 risk = "high"
 refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "Mode API Decoupling"
+description = "Haptic.CLI.Session.handle_prompt/4 calls Supervisor.get_state(...).mode directly instead of consulting Haptic.Agent.Modes. Add Supervisor.get_mode/1 and update Session to use it."
+verify = "Run tests; Session no longer references state.mode directly."
+after = [1]
+risk = "low"

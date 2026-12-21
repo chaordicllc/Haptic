@@ -97,9 +97,7 @@ defmodule Haptic.CLI.Session do
   end
 
   defp handle_prompt(session, input, output_fn, log_fn, input_fn) do
-    state = Haptic.Agent.Supervisor.get_state(session.supervisor_pid)
-
-    if state.mode == :autonomous do
+    if Haptic.Agent.Supervisor.get_mode(session.supervisor_pid) == :autonomous do
       handle_autonomous_turn(session, input, output_fn, log_fn, input_fn)
     else
       prompt = build_prompt(input, session.history)
