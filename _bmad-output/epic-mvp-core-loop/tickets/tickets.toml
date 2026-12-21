@@ -93,3 +93,13 @@ description = "Haptic.CLI.Session.handle_prompt/4 calls Supervisor.get_state(...
 verify = "Run tests; Session no longer references state.mode directly."
 after = [1]
 risk = "low"
+
+[[entry]]
+id = 8
+type = "bug"
+title = "System prompt not treated as system instruction by Ollama"
+description = "S1 injects the system prompt as raw text prepended to the user prompt via Ollama /api/generate. The model sees it as plain context, not as a system instruction — so it ignores the agent persona and tool protocol. Fix: switch to /api/chat with proper role-based messages (system, user, assistant)."
+verify = "Start Haptic in autonomous mode. The agent uses [tool: bash] and other tools without being prompted. The model responds as a coding agent, not a generic AI."
+covers = ["MVP-REQ-01a"]
+after = [1]
+risk = "high"
