@@ -3,6 +3,16 @@ defmodule Haptic.CLI.SessionTest do
 
   alias Haptic.CLI.Session
 
+  defp with_supervisor(sp, attrs \\ []) do
+    %Session{
+      ollama_pid: self(),
+      supervisor_pid: sp,
+      model: "test",
+      history: Keyword.get(attrs, :history, []),
+      system_prompt: Keyword.get(attrs, :system_prompt, "system prompt")
+    }
+  end
+
   describe "parse_command/1" do
     test "/exit returns exit" do
       assert Session.parse_command("/exit") == {:exit}
@@ -102,6 +112,87 @@ defmodule Haptic.CLI.SessionTest do
         %{role: "user", content: "second"}
       ]
     end
+
+    test "trims history when total content exceeds 4096 chars" do
+      long_content = String.duplicate("a", 3000)
+      history = [
+        %{role: :user, content: long_content},
+        %{role: :assistant, content: long_content},
+        %{role: :user, content: "keep me"}
+      ]
+      result = Session.build_messages("final", history, "system")
+      roles = Enum.map(result, & &1.role)
+      assert "system" in roles
+      assert "final" in Enum.map(result, & &1.content)
+    end
+  end
+
+  describe "build_tool_results_messages/3" do
+    test "includes system prompt, history, and tool results as a user message" do
+      session = %Session{history: [%{role: :user, content: "hello"}], system_prompt: "be an agent"}
+      result = Session.build_tool_results_messages("response", ["result: ok"], session)
+      assert length(result) == 3
+      assert hd(result) == %{role: "system", content: "be an agent"}
+      assert Enum.at(result, 1) == %{role: "user", content: "hello"}
+      assert Enum.at(result, 2).role == "user"
+      assert Enum.at(result, 2).content =~ "Tool results:"
+      assert Enum.at(result, 2).content =~ "result: ok"
+    end
+
+    test "omits system prompt when session has none" do
+      session = %Session{history: [], system_prompt: nil}
+      result = Session.build_tool_results_messages("response", ["result: ok"], session)
+      assert length(result) == 1
+      assert hd(result).role == "user"
+    end
+  end
+
+  describe "turn/5 autonomous mode with mocked IO" do
+    test "help text continues" do
+      {:ok, sp} = Haptic.Agent.Supervisor.start_link(%{mode: :autonomous, sandbox_path: System.tmp_dir()})
+      session = with_supervisor(sp)
+      assert {:continue, _} = Session.turn(session, "/help", &IO.write/1, &IO.puts/1)
+    end
+
+    test "state continues" do
+      {:ok, sp} = Haptic.Agent.Supervisor.start_link(%{mode: :autonomous, sandbox_path: System.tmp_dir()})
+      session = with_supervisor(sp)
+      assert {:continue, _} = Session.turn(session, "/state", &IO.write/1, &IO.puts/1)
+    end
+
+    test "clear resets history" do
+      {:ok, sp} = Haptic.Agent.Supervisor.start_link(%{mode: :autonomous, sandbox_path: System.tmp_dir()})
+      session = with_supervisor(sp, history: [%{role: :user, content: "old"}])
+      assert {:continue, %{history: []}} = Session.turn(session, "/clear", &IO.write/1, &IO.puts/1)
+    end
+
+    test "mode switch logs confirmation" do
+      {:ok, sp} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate, sandbox_path: System.tmp_dir()})
+      session = with_supervisor(sp)
+      log_fn = fn msg -> send(self(), {:log, msg}) end
+
+      assert {:continue, _} = Session.turn(session, "/mode babysit", &IO.write/1, log_fn)
+      assert_received {:log, "→ Mode switched to babysit"}
+    end
+
+    test "delegate to autonomous mode switch works" do
+      {:ok, sp} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate, sandbox_path: System.tmp_dir()})
+      session = with_supervisor(sp)
+      log_fn = fn msg -> send(self(), {:log, msg}) end
+
+      assert {:continue, _} = Session.turn(session, "/mode autonomous", &IO.write/1, log_fn)
+      assert_received {:log, "→ Mode switched to autonomous"}
+    end
+  end
+
+  describe "parse_tool_requests/1 edge cases" do
+    test "handles write with no content after path" do
+      assert Session.parse_tool_requests("[tool: write] /path/file.txt [/tool]") == [{:write, "/path/file.txt", ""}]
+    end
+
+    test "handles write with single token content" do
+      assert Session.parse_tool_requests("[tool: write] /path single [/tool]") == [{:write, "/path", "single"}]
+    end
   end
 
   describe "parse_tool_requests/1" do
@@ -154,13 +245,24 @@ defmodule Haptic.CLI.SessionTest do
     end
   end
 
-  describe "parse_command/1 — S3 commands" do
+describe "parse_command/1 — S3 commands" do
     test "/state returns state" do
       assert Session.parse_command("/state") == {:state}
     end
 
     test "/clear returns clear" do
       assert Session.parse_command("/clear") == {:clear}
+    end
+  end
+
+  describe "help_text/0" do
+    test "contains expected commands" do
+      text = Session.help_text()
+      assert text =~ "/mode"
+      assert text =~ "/state"
+      assert text =~ "/clear"
+      assert text =~ "/help"
+      assert text =~ "/exit"
     end
   end
 end

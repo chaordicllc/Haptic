@@ -98,6 +98,63 @@ defmodule Haptic.Inference.OllamaTest do
     end
   end
 
+  describe "process_ndjson_body/2 with chat format" do
+    test "handles message with content key" do
+      {:ok, streamer} = Haptic.Inference.Streamer.start_link(stream_id: "ndjson_msg")
+      {:ok, sid} = Haptic.Inference.Streamer.get_stream_id(streamer)
+
+      body = ~s({"message":{"role":"assistant","content":"test"}}\n{"done":true})
+      assert Ollama.process_ndjson_body(body, sid) == :ok
+
+      Haptic.Inference.Streamer.stop("ndjson_msg")
+    end
+
+    test "handles done-only line" do
+      {:ok, streamer} = Haptic.Inference.Streamer.start_link(stream_id: "ndjson_done")
+      {:ok, sid} = Haptic.Inference.Streamer.get_stream_id(streamer)
+
+      assert Ollama.process_ndjson_body(~s({"done":true}), sid) == :ok
+
+      Haptic.Inference.Streamer.stop("ndjson_done")
+    end
+  end
+
+  describe "chat/2 with non-200 body read failure" do
+    test "returns error on non-200 with readable body" do
+      port = start_server(:chat_non200)
+      {:ok, pid} = Ollama.start_link(name: :ollama_chat_200, url: "http://localhost:#{port}", model: "test-model", timeout: 500)
+      messages = [%{role: "user", content: "test"}]
+
+      assert {:error, %Haptic.Error{type: :inference}} = Ollama.chat(messages, pid)
+
+      GenServer.stop(pid)
+    end
+  end
+
+  describe "stream_chat/2 connection error" do
+    test "handles connection failure gracefully" do
+      {:ok, streamer} = Ollama.stream_chat([%{role: "user", content: "test"}], stream_id: "stream_fail")
+      Process.sleep(50)
+      stats = Haptic.Inference.Streamer.stats("stream_fail")
+      assert match?({:ok, _}, stats)
+      Haptic.Inference.Streamer.stop("stream_fail")
+    end
+  end
+
+  describe "chat/2 with unexpected JSON" do
+    test "returns the parsed response with model injected" do
+      port = start_server(:chat_bad_json)
+      {:ok, pid} = Ollama.start_link(name: :ollama_chat_json, url: "http://localhost:#{port}", model: "test-model", timeout: 500)
+      messages = [%{role: "user", content: "test"}]
+
+      assert {:ok, result} = Ollama.chat(messages, pid)
+      assert result["foo"] == "bar"
+      assert result["model"] == "test-model"
+
+      GenServer.stop(pid)
+    end
+  end
+
   describe "chat/2" do
     test "returns response on successful chat" do
       port = start_test_server(:chat)
@@ -174,6 +231,8 @@ defmodule Haptic.Inference.OllamaTest do
 
   # Helpers - each spawns a short-lived TCP server for one request
 
+  defp start_server(type), do: start_test_server(type)
+
   defp start_test_server(response_type) do
     {:ok, socket} = :gen_tcp.listen(0, [:binary, packet: :http_bin, reuseaddr: true, active: false])
     {:ok, port} = :inet.port(socket)
@@ -211,5 +270,13 @@ defmodule Haptic.Inference.OllamaTest do
 
   defp response_body(:chat_error) do
     "HTTP/1.0 500\r\nContent-Type: application/json\r\n\r\n{\"error\":\"internal error\"}"
+  end
+
+  defp response_body(:chat_non200) do
+    "HTTP/1.0 400\r\nContent-Type: application/json\r\n\r\n{\"error\":\"bad request\"}"
+  end
+
+  defp response_body(:chat_bad_json) do
+    "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"foo\":\"bar\"}"
   end
 end
