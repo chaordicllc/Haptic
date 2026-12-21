@@ -6,6 +6,7 @@ defmodule Haptic.Inference.Ollama do
   @default_model "mistral:7b"
   @default_timeout 120_000
   @health_endpoint "/api/tags"
+  @show_endpoint "/api/show"
 
   def start_link(opts \\ []) do
     name = Keyword.get(opts, :name, __MODULE__)
@@ -38,6 +39,14 @@ defmodule Haptic.Inference.Ollama do
 
   def get_model(pid) do
     GenServer.call(pid, :get_model)
+  end
+
+  def get_model_info() do
+    GenServer.call(__MODULE__, :get_model_info)
+  end
+
+  def get_model_info(pid) do
+    GenServer.call(pid, :get_model_info)
   end
 
   def chat(messages) when is_list(messages) do
@@ -85,6 +94,11 @@ defmodule Haptic.Inference.Ollama do
 
   def handle_call(:get_model, _from, state) do
     {:reply, {:ok, state.model}, state}
+  end
+
+  def handle_call(:get_model_info, _from, state) do
+    result = do_show_model(state.url, state.model, state.timeout_ms)
+    {:reply, result, state}
   end
 
   def handle_call({:chat, messages}, _from, state) do
@@ -137,6 +151,58 @@ defmodule Haptic.Inference.Ollama do
 
       {:error, error} -> {:error, error}
     end
+  end
+
+  defp do_show_model(url, model, timeout_ms) do
+    endpoint = "#{url}#{@show_endpoint}"
+    body = Jason.encode!(%{model: model})
+
+    case :hackney.post(endpoint, [{"Content-Type", "application/json"}], body, [timeout: timeout_ms, recv_timeout: timeout_ms]) do
+      {:ok, status_code, _headers, client} when status_code == 200 ->
+        case :hackney.body(client) do
+          {:ok, response_body} ->
+            case Jason.decode(response_body) do
+              {:ok, data} ->
+                info = extract_model_info(data)
+                {:ok, info}
+
+              {:error, _} ->
+                {:error, Haptic.Error.new(:inference, "Failed to parse model info response", %{url: url})}
+            end
+
+          {:error, reason} ->
+            {:error, Haptic.Error.new(:inference, "Model info body read failed", %{url: url, reason: inspect(reason)})}
+        end
+
+      {:ok, status_code, _headers, _} ->
+        {:error, Haptic.Error.new(:inference, "Model info request failed", %{url: url, status_code: status_code})}
+
+      {:error, reason} ->
+        {:error, Haptic.Error.new(:inference, "Model info connection failed", %{url: url, reason: reason})}
+    end
+  end
+
+  defp extract_model_info(data) do
+    context_length =
+      case data do
+        %{"modelfile" => modelfile} ->
+          case Regex.run(~r/num_ctx\s+(\d+)/, modelfile, capture: :all_but_first) do
+            [num] -> String.to_integer(num)
+            nil ->
+              case Regex.run(~r/context_length\s+(\d+)/, modelfile, capture: :all_but_first) do
+                [num] -> String.to_integer(num)
+                nil -> nil
+              end
+          end
+
+        _ -> nil
+      end
+
+    %{
+      model: data["model"] || data["modelfile"] && "unknown",
+      context_length: context_length,
+      parameters: data["parameters"]
+    }
   end
 
   defp do_chat(url, model, messages, timeout_ms) do
