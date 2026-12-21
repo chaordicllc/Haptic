@@ -112,3 +112,12 @@ description = "trim_history/1 in Session limits total conversation history to 40
 verify = "Run a multi-step autonomous task. History trims only when approaching model context limit, not after a few tool calls."
 after = [1]
 risk = "high"
+
+[[entry]]
+id = 10
+type = "story"
+title = "Default Model Configuration"
+description = "The default model is hardcoded to mistral:7b in Haptic.Inference.Ollama. Add a :default_model config key (persisted in config/haptic.config.exs and overridable via --model CLI flag) so users can set their preferred model once."
+verify = "Set Haptic.Config.put(:default_model, :qwen3) then start a session — the model is qwen3 without passing --model."
+after = [1]
+risk = "low"

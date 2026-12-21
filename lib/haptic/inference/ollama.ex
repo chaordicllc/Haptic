@@ -3,7 +3,6 @@ defmodule Haptic.Inference.Ollama do
   require Logger
 
   @default_url "http://localhost:11434"
-  @default_model "mistral:7b"
   @default_timeout 120_000
   @health_endpoint "/api/tags"
   @show_endpoint "/api/show"
@@ -11,7 +10,8 @@ defmodule Haptic.Inference.Ollama do
   def start_link(opts \\ []) do
     name = Keyword.get(opts, :name, __MODULE__)
     url = Keyword.get(opts, :url, @default_url)
-    model = Keyword.get(opts, :model, @default_model)
+    default_model = Haptic.Config.get(:default_model, "mistral:7b")
+    model = Keyword.get(opts, :model, default_model)
     timeout_ms = Keyword.get(opts, :timeout, @default_timeout)
 
     GenServer.start_link(__MODULE__, {url, model, timeout_ms}, name: name)
