@@ -1501,7 +1501,8 @@ defmodule Haptic.Agent.SupervisorTest do
       on_exit(fn -> File.rm_rf!(temp_dir) end)
 
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: temp_dir})
-      assert :ok = Supervisor.execute_tool(pid, {:write, file_path, "content"})
+      assert {:ok, msg} = Supervisor.execute_tool(pid, {:write, file_path, "content"})
+      assert msg =~ "wrote 7 bytes"
       assert File.read!(file_path) == "content"
       GenServer.stop(pid)
     end

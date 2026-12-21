@@ -200,16 +200,6 @@ defmodule Haptic.CLI.Session do
     "result: (handled by session)"
   end
 
-  defp execute_tool(_session, {:glob, _pattern}, log_fn) do
-    log_fn.("    (glob tool not yet available — coming in a later story)")
-    "result: Tool `glob` not yet available (coming in a later story)"
-  end
-
-  defp execute_tool(_session, {:grep, _pattern}, log_fn) do
-    log_fn.("    (grep tool not yet available — coming in a later story)")
-    "result: Tool `grep` not yet available (coming in a later story)"
-  end
-
   defp execute_tool(session, tool_call, _log_fn) do
     case Haptic.Agent.Supervisor.execute_tool(session.supervisor_pid, tool_call) do
       {:ok, result} -> "result: #{result}"

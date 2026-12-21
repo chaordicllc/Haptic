@@ -355,6 +355,18 @@ defmodule Haptic.Agent.Supervisor do
   end
 
   @impl true
+  def handle_call({:execute_tool, {:glob, pattern}}, _from, state) do
+    state = Haptic.Agent.State.add_decision(state, "glob #{pattern}")
+    result = Path.wildcard(pattern)
+    {:reply, {:ok, Enum.join(result, "\n")}, state}
+  end
+
+  def handle_call({:execute_tool, {:grep, pattern}}, _from, state) do
+    state = Haptic.Agent.State.add_decision(state, "grep #{pattern}")
+    {output, _exit_code} = System.cmd("grep", ["-rn", pattern, "."], stderr_to_stdout: true)
+    {:reply, {:ok, output}, state}
+  end
+
   def handle_call({:execute_tool, {:bash, command}}, _from, state) do
     timeout_ms = Application.get_env(:haptic, :bash_timeout, 30_000)
     state = Haptic.Agent.State.add_decision(state, "running bash: #{String.slice(command, 0, 80)}")
@@ -392,7 +404,7 @@ defmodule Haptic.Agent.Supervisor do
       true ->
         state = Haptic.Agent.State.add_decision(state, "writing #{path}")
         case File.write(path, content) do
-          :ok -> {:reply, :ok, state}
+          :ok -> {:reply, {:ok, "wrote #{String.length(content)} bytes to #{path}"}, state}
           {:error, reason} -> {:reply, {:error, reason}, state}
         end
       false ->
