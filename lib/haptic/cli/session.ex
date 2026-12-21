@@ -104,7 +104,7 @@ defmodule Haptic.CLI.Session do
 
       case Haptic.Agent.Supervisor.validate_prompt(session.supervisor_pid, prompt) do
         :ok ->
-          response = stream_and_collect(prompt, output_fn)
+          response = stream_and_collect(prompt, output_fn, session)
 
           history = session.history ++ [
             %{role: :user, content: input},
@@ -126,7 +126,7 @@ defmodule Haptic.CLI.Session do
 
     case Haptic.Agent.Supervisor.validate_prompt(session.supervisor_pid, prompt) do
       :ok ->
-        response = stream_and_collect(prompt, output_fn)
+        response = stream_and_collect(prompt, output_fn, session)
 
         history = session.history ++ [
           %{role: :user, content: input},
@@ -182,7 +182,7 @@ defmodule Haptic.CLI.Session do
               end)
 
             re_prompt = build_tool_results_prompt(response, results)
-            next_response = stream_and_collect(re_prompt, output_fn)
+            next_response = stream_and_collect(re_prompt, output_fn, session)
 
             history = session.history ++ [%{role: :assistant, content: next_response}]
             process_autonomous_response(%{session | history: history}, next_response, output_fn, log_fn, input_fn, iteration + 1)
@@ -196,11 +196,6 @@ defmodule Haptic.CLI.Session do
 
   defp execute_tool(_session, {:done, _summary}, _log_fn) do
     "result: (handled by session)"
-  end
-
-  defp execute_tool(_session, {:bash, _command}, log_fn) do
-    log_fn.("    (bash tool not yet available — coming in a later story)")
-    "result: Tool `bash` not yet available (coming in a later story)"
   end
 
   defp execute_tool(_session, {:glob, _pattern}, log_fn) do
@@ -239,37 +234,45 @@ defmodule Haptic.CLI.Session do
           end)
 
         re_prompt = build_tool_results_prompt(response, results)
-        next_response = stream_and_collect(re_prompt, output_fn)
+        next_response = stream_and_collect(re_prompt, output_fn, session)
 
         history = session.history ++ [%{role: :assistant, content: next_response}]
         process_tool_requests(%{session | history: history}, next_response, output_fn, log_fn)
     end
   end
 
-  defp stream_and_collect(prompt, output_fn) do
+  defp stream_and_collect(prompt, output_fn, session) do
     stream_id = "session-#{System.unique_integer([:positive])}"
 
     {:ok, _sp} = Haptic.Inference.Ollama.stream_generate(prompt, stream_id: stream_id)
     :ok = Haptic.Inference.Streamer.subscribe(stream_id, self())
-    response = collect_response(stream_id, output_fn, "")
+    response = collect_response(stream_id, output_fn, "", session)
     Haptic.Inference.Streamer.stop(stream_id)
 
     response
   end
 
-  defp collect_response(stream_id, output_fn, acc) do
+  defp collect_response(stream_id, output_fn, acc, session) do
+    timeout =
+      cond do
+        session != nil and Haptic.Agent.Supervisor.get_mode(session.supervisor_pid) == :autonomous ->
+          :infinity
+        true ->
+          Haptic.Config.get(:stream_timeout, 120_000)
+      end
+
     receive do
       {:stream_end, ^stream_id} -> acc
       {:stream_token, ^stream_id, token} ->
         output_fn.(token)
-        collect_response(stream_id, output_fn, acc <> token)
+        collect_response(stream_id, output_fn, acc <> token, session)
       %{token: "", stream_id: ^stream_id} -> acc
       %{token: token, stream_id: ^stream_id} ->
         output_fn.(token)
-        collect_response(stream_id, output_fn, acc <> token)
+        collect_response(stream_id, output_fn, acc <> token, session)
     after
-      30000 ->
-        output_fn.("\n[Timeout waiting for tokens]")
+      timeout ->
+        output_fn.("\n[Stream timeout after #{inspect(timeout)}]")
         acc
     end
   end
