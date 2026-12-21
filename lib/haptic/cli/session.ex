@@ -170,12 +170,14 @@ defmodule Haptic.CLI.Session do
             {:continue, session}
 
           tool_calls ->
-            log_fn.("→ Running #{length(tool_calls)} tool(s)...")
+            log_fn.("\n→ Running #{length(tool_calls)} tool(s)...")
 
             results =
               Enum.map(tool_calls, fn tool_call ->
                 log_fn.("  #{log_tool_call(tool_call)}")
-                execute_tool(session, tool_call, log_fn)
+                result = execute_tool(session, tool_call, log_fn)
+                output_fn.("\n#{result}\n")
+                result
               end)
 
             messages = build_tool_results_messages(response, results, session)
