@@ -82,6 +82,11 @@ defmodule Haptic.Config do
     end
   end
 
+  def put(:context_limit, value) when is_integer(value) and value > 0 do
+    Application.put_env(:haptic, :context_limit, value)
+    :ok
+  end
+
   def put(:system_prompt, value) when is_binary(value) do
     case persist_system_prompt(value) do
       :ok ->

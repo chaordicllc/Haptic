@@ -386,12 +386,13 @@ defmodule Haptic.CLI.Session do
   end
 
   defp trim_history(history) do
+    limit = Haptic.Config.get(:context_limit, 31_999)
     total = history |> Enum.map(&String.length(&1.content)) |> Enum.sum()
 
-    if total <= 4096 do
+    if total <= limit do
       history
     else
-      Logger.info("Trimming conversation history (#{total} chars, limit 4096)")
+      Logger.info("Trimming conversation history (#{total} chars, limit #{limit})")
       trim_history(Enum.drop(history, 2))
     end
   end
