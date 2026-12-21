@@ -34,6 +34,9 @@ defmodule Haptic.CLI.Session do
     {:ok, _} = Application.ensure_all_started(:haptic)
 
     {:ok, ollama_pid} = Haptic.Inference.Ollama.start_link(model: model, timeout: 30000)
+
+    auto_detect_context_limit(ollama_pid)
+
     {:ok, supervisor_pid} = Haptic.Agent.Supervisor.start_link(%{mode: mode})
 
     %__MODULE__{
@@ -383,6 +386,20 @@ defmodule Haptic.CLI.Session do
       (if decision_lines == [], do: "", else: "\n" <> Enum.join(decision_lines, "\n")) <>
       (if goal_lines == [], do: "", else: "\n" <> Enum.join(goal_lines, "\n"))
     )
+  end
+
+  defp auto_detect_context_limit(ollama_pid) do
+    if Haptic.Config.get(:context_limit) == nil do
+      case Haptic.Inference.Ollama.get_model_info(ollama_pid) do
+        {:ok, %{context_length: len}} when is_integer(len) and len > 0 ->
+          chars = len * 4
+          Logger.info("Auto-set context_limit to #{chars} (model reported num_ctx=#{len})")
+          Application.put_env(:haptic, :context_limit, chars)
+
+        _ ->
+          :ok
+      end
+    end
   end
 
   defp trim_history(history) do

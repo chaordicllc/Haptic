@@ -106,3 +106,5 @@ Current coverage: **73.6%** (unit tests). Integration tests excluded from covera
 ## Corrections
 
 - **S8 corrects S1's endpoint choice:** S1 used Ollama `/api/generate` (flat prompt) for system prompt delivery. The system prompt was prepended as dead text — the model never saw it as a system instruction. S8 replaces all usage with `/api/chat` and proper role-based messages (`system`, `user`, `assistant`). The S1 acceptance criteria (`MVP-REQ-01a`) are now met.
+
+- **S9 corrects S1's context window:** S1's `trim_history/1` limited conversation history to 4096 characters — far too small for multi-turn autonomous work with system prompts and tool results. Increased default to 31999 chars (~8192 tokens). Configurable via `:context_limit`. Ollama model context length is also queryable via `get_model_info/0` using `/api/show`. See `lib/haptic/inference/ollama.ex` — `do_show_model/3`.
