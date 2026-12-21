@@ -86,6 +86,23 @@ The founder switches from opencode to Haptic for his own side projects. Haptic d
 - Decision: Tools are built as dedicated implementations (not through a registry) — the full Tool System (E05) with registry, retry, rate limiting comes post-MVP.
 - Decision: No sandbox isolation for MVP (INV-MVP-1). All tool operations run in the working directory. Sandboxing comes in a later milestone.
 
+## Test Architecture
+
+Tests use ExUnit with two tiers:
+
+- **Unit tests** (`test/haptic/`) — run with `mix test`. Test individual modules in isolation. Mock HTTP via TCP test servers for Ollama inference tests. Mock supervisors/Sessions via structs. No Ollama server required.
+- **Integration tests** (`test/integration/`) — run with `mix test --only integration`. Tagged `@moduletag :integration`. Exercise the full stack: Ollama GenServer → Session → Supervisor → tool execution. Start a mock TCP server that returns realistic NDJSON chat responses. Verify the agent receives and processes tool results end-to-end.
+
+### Key integration test coverage (S1–S8)
+
+| Test | What it verifies |
+|---|---|
+| `autonomous_loop_test.exs` | Full turn: prompt → stream_chat → collect → tool parse → exec → re-prompt |
+| `bash_tool_test.exs` | Bash tool execution via supervisor returns stdout, stderr, and exit codes |
+| `system_prompt_test.exs` | System prompt correctly delivered as `system`-role message via `/api/chat` |
+
+Current coverage: **73.6%** (unit tests). Integration tests excluded from coverage calculation. The remaining gap is streaming integration paths and Mix tasks which require real IO.
+
 ## Corrections
 
 - **S8 corrects S1's endpoint choice:** S1 used Ollama `/api/generate` (flat prompt) for system prompt delivery. The system prompt was prepended as dead text — the model never saw it as a system instruction. S8 replaces all usage with `/api/chat` and proper role-based messages (`system`, `user`, `assistant`). The S1 acceptance criteria (`MVP-REQ-01a`) are now met.

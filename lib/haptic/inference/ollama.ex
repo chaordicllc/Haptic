@@ -58,6 +58,16 @@ defmodule Haptic.Inference.Ollama do
     {:ok, streamer_pid}
   end
 
+  def stream_chat(pid, messages, opts) when is_pid(pid) and is_list(messages) do
+    stream_id = Keyword.fetch!(opts, :stream_id)
+    buffer_size = Keyword.get(opts, :buffer_size, 100)
+
+    {:ok, streamer_pid} = Haptic.Inference.Streamer.start_link(stream_id: stream_id, buffer_size: buffer_size)
+
+    GenServer.cast(pid, {:stream_chat, streamer_pid, messages})
+    {:ok, streamer_pid}
+  end
+
   def init({url, model, timeout_ms}) do
     state = %{url: url, model: model, timeout_ms: timeout_ms}
     {:ok, state}
