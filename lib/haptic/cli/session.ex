@@ -256,7 +256,7 @@ defmodule Haptic.CLI.Session do
     timeout =
       cond do
         session != nil and Haptic.Agent.Supervisor.get_mode(session.supervisor_pid) == :autonomous ->
-          :infinity
+          Haptic.Config.get(:autonomous_stream_timeout, 300_000)
         true ->
           Haptic.Config.get(:stream_timeout, 120_000)
       end
@@ -270,9 +270,12 @@ defmodule Haptic.CLI.Session do
       %{token: token, stream_id: ^stream_id} ->
         output_fn.(token)
         collect_response(stream_id, output_fn, acc <> token, session)
+      %{stream_error: reason, stream_id: ^stream_id} ->
+        output_fn.("\n[Stream error: #{reason}]")
+        acc
     after
       timeout ->
-        output_fn.("\n[Stream timeout after #{inspect(timeout)}]")
+        output_fn.("\n[Stream timeout after #{timeout}ms]")
         acc
     end
   end

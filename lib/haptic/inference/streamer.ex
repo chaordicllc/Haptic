@@ -243,6 +243,17 @@ defmodule Haptic.Inference.Streamer do
     {:reply, {:ok, state.stats}, state}
   end
 
+  def push_error(stream_id, reason) when is_binary(stream_id) do
+    with_streamer(stream_id, fn pid ->
+      GenServer.cast(pid, {:push_error, reason})
+    end)
+  end
+
+  def handle_cast({:push_error, reason}, state) do
+    broadcast_to_subscribers(state.subscribers, %{stream_error: reason, stream_id: state.stream_id})
+    {:noreply, state}
+  end
+
   def handle_cast({:push_token, token}, state) do
     timestamp = System.monotonic_time(:millisecond)
     message = %{token: token, timestamp: timestamp, stream_id: state.stream_id}

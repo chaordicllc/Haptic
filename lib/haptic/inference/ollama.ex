@@ -176,10 +176,12 @@ defmodule Haptic.Inference.Ollama do
 
             {:ok, status_code, _headers, _client} ->
               Logger.error("Ollama streaming request failed", %{status_code: status_code})
+              Haptic.Inference.Streamer.push_error(sid, "HTTP #{status_code}")
               Haptic.Inference.Streamer.stop(sid)
 
             {:error, reason} ->
               Logger.error("Ollama streaming connection failed", %{reason: inspect(reason)})
+              Haptic.Inference.Streamer.push_error(sid, "connection failed: #{inspect(reason)}")
               Haptic.Inference.Streamer.stop(sid)
           end
 
