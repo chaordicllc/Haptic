@@ -359,7 +359,7 @@ defmodule Haptic.Agent.Supervisor do
     timeout_ms = Application.get_env(:haptic, :bash_timeout, 30_000)
     state = Haptic.Agent.State.add_decision(state, "running bash: #{String.slice(command, 0, 80)}")
 
-    case System.cmd("sh", ["-c", command], stderr: :out, parallelism: true, timeout: timeout_ms) do
+    case System.cmd("sh", ["-c", command], stderr_to_stdout: true, parallelism: true, timeout: timeout_ms) do
       {output, 0} -> {:reply, {:ok, output}, state}
       {output, exit_code} -> {:reply, {:ok, "(exit #{exit_code}) #{output}"}, state}
     end

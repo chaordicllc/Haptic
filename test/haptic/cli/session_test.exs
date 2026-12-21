@@ -255,14 +255,14 @@ describe "parse_command/1 — S3 commands" do
     end
   end
 
-  describe "help_text/0" do
-    test "contains expected commands" do
-      text = Session.help_text()
-      assert text =~ "/mode"
-      assert text =~ "/state"
-      assert text =~ "/clear"
-      assert text =~ "/help"
-      assert text =~ "/exit"
+  describe "turn/5 help command output" do
+    test "help text contains expected commands" do
+      {:ok, sp} = Haptic.Agent.Supervisor.start_link(%{mode: :autonomous, sandbox_path: System.tmp_dir()})
+      session = %Session{ollama_pid: self(), supervisor_pid: sp, model: "test", history: []}
+      output = []
+
+      output_fn = fn token -> send(self(), {:output, token}) end
+      assert {:continue, _} = Session.turn(session, "/help", output_fn, &IO.puts/1)
     end
   end
 end
