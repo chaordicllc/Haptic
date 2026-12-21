@@ -56,8 +56,9 @@ defmodule Haptic.Inference.Fallback do
   end
 
   defp call_fallback_model(url, model, prompt, timeout) do
-    endpoint = "#{url}/api/generate"
-    body = Jason.encode!(%{model: model, prompt: prompt, stream: false})
+    endpoint = "#{url}/api/chat"
+    messages = [%{role: "user", content: prompt}]
+    body = Jason.encode!(%{model: model, messages: messages, stream: false})
 
     case :hackney.post(endpoint, [{"Content-Type", "application/json"}], body, [
            timeout: timeout,
@@ -67,7 +68,7 @@ defmodule Haptic.Inference.Fallback do
         case :hackney.body(client) do
           {:ok, response_body} ->
             case Jason.decode(response_body) do
-              {:ok, %{"response" => text}} -> {:ok, text}
+              {:ok, %{"message" => %{"content" => text}}} -> {:ok, text}
               _ -> {:error, :parse_failed}
             end
 

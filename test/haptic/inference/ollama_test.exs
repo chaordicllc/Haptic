@@ -98,12 +98,13 @@ defmodule Haptic.Inference.OllamaTest do
     end
   end
 
-  describe "generate/1" do
-    test "returns response on successful generation" do
-      port = start_test_server(:generate)
-      {:ok, pid} = Ollama.start_link(name: :ollama_gen_ok, url: "http://localhost:#{port}", model: "test-model", timeout: 500)
+  describe "chat/2" do
+    test "returns response on successful chat" do
+      port = start_test_server(:chat)
+      {:ok, pid} = Ollama.start_link(name: :ollama_chat_ok, url: "http://localhost:#{port}", model: "test-model", timeout: 500)
 
-      assert {:ok, result} = Ollama.generate("hello", pid)
+      messages = [%{role: "user", content: "hello"}]
+      assert {:ok, result} = Ollama.chat(messages, pid)
       assert result["response"] == "Hello!"
       assert result["model"] == "test-model"
 
@@ -111,57 +112,49 @@ defmodule Haptic.Inference.OllamaTest do
     end
 
     test "returns error when Ollama unavailable" do
-      {:ok, pid} = Ollama.start_link(name: :ollama_gen_c, url: "http://localhost:1", model: "test-model", timeout: 200)
-      assert {:error, %Haptic.Error{type: :inference}} = Ollama.generate("test", pid)
+      {:ok, pid} = Ollama.start_link(name: :ollama_chat_c, url: "http://localhost:1", model: "test-model", timeout: 200)
+      messages = [%{role: "user", content: "test"}]
+      assert {:error, %Haptic.Error{type: :inference}} = Ollama.chat(messages, pid)
       GenServer.stop(pid)
     end
 
     test "returns error on non-200 response" do
-      port = start_test_server(:generate_error)
-      {:ok, pid} = Ollama.start_link(name: :ollama_gen_err, url: "http://localhost:#{port}", model: "test-model", timeout: 500)
+      port = start_test_server(:chat_error)
+      {:ok, pid} = Ollama.start_link(name: :ollama_chat_err, url: "http://localhost:#{port}", model: "test-model", timeout: 500)
+      messages = [%{role: "user", content: "test"}]
 
-      assert {:error, %Haptic.Error{type: :inference}} = Ollama.generate("test", pid)
-
-      GenServer.stop(pid)
-    end
-
-    test "returns error when JSON has no response key" do
-      port = start_test_server(:generate_no_response)
-      {:ok, pid} = Ollama.start_link(name: :ollama_gen_no, url: "http://localhost:#{port}", model: "test-model", timeout: 500)
-
-      assert {:ok, result} = Ollama.generate("test", pid)
-      assert result["model"] == "test-model"
+      assert {:error, %Haptic.Error{type: :inference}} = Ollama.chat(messages, pid)
 
       GenServer.stop(pid)
     end
   end
 
-  describe "stream_generate/2" do
+  describe "stream_chat/2" do
     test "returns streamer pid" do
-      {:ok, streamer} = Ollama.stream_generate("test", stream_id: "os1")
+      {:ok, streamer} = Ollama.stream_chat([%{role: "user", content: "test"}], stream_id: "os1")
       assert is_pid(streamer)
       Haptic.Inference.Streamer.stop("os1")
     end
 
     test "registers streamer" do
-      {:ok, streamer} = Ollama.stream_generate("test", stream_id: "os2")
+      {:ok, streamer} = Ollama.stream_chat([%{role: "user", content: "test"}], stream_id: "os2")
       assert {:ok, ^streamer} = Haptic.Inference.StreamRegistry.whereis("os2")
       Haptic.Inference.Streamer.stop("os2")
     end
 
     test "handles buffer_size option" do
-      {:ok, streamer} = Ollama.stream_generate("test", stream_id: "os3", buffer_size: 50)
+      {:ok, streamer} = Ollama.stream_chat([%{role: "user", content: "test"}], stream_id: "os3", buffer_size: 50)
       assert is_pid(streamer)
       Haptic.Inference.Streamer.stop("os3")
     end
   end
 
   describe "process_ndjson_body/2" do
-    test "pushes tokens for each response line" do
+    test "pushes tokens for each chat message content line" do
       {:ok, streamer} = Haptic.Inference.Streamer.start_link(stream_id: "ndjson1")
       {:ok, sid} = Haptic.Inference.Streamer.get_stream_id(streamer)
 
-      body = ~s({"response":"Hello"}\n{"response":" world"}\n{"done":true})
+      body = ~s({"message":{"role":"assistant","content":"Hello"}}\n{"message":{"role":"assistant","content":" world"}}\n{"done":true})
 
       assert Ollama.process_ndjson_body(body, sid) == :ok
 
@@ -172,7 +165,8 @@ defmodule Haptic.Inference.OllamaTest do
       {:ok, streamer} = Haptic.Inference.Streamer.start_link(stream_id: "ndjson2")
       {:ok, sid} = Haptic.Inference.Streamer.get_stream_id(streamer)
 
-      assert Ollama.process_ndjson_body("not json\n{\"response\":\"ok\"}", sid) == :ok
+      body = "not json\n{\"message\":{\"role\":\"assistant\",\"content\":\"ok\"}}"
+      assert Ollama.process_ndjson_body(body, sid) == :ok
 
       Haptic.Inference.Streamer.stop("ndjson2")
     end
@@ -211,15 +205,11 @@ defmodule Haptic.Inference.OllamaTest do
     "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\nnot valid json"
   end
 
-  defp response_body(:generate) do
-    "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"response\":\"Hello!\"}"
+  defp response_body(:chat) do
+    "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"message\":{\"role\":\"assistant\",\"content\":\"Hello!\"}}"
   end
 
-  defp response_body(:generate_error) do
+  defp response_body(:chat_error) do
     "HTTP/1.0 500\r\nContent-Type: application/json\r\n\r\n{\"error\":\"internal error\"}"
-  end
-
-  defp response_body(:generate_no_response) do
-    "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"done\":true,\"model\":\"test-model\"}"
   end
 end

@@ -4,10 +4,8 @@ defmodule Haptic.Inference.Ollama do
 
   @default_url "http://localhost:11434"
   @default_model "mistral:7b"
-  @default_timeout 2000
+  @default_timeout 120_000
   @health_endpoint "/api/tags"
-
-  # Client API
 
   def start_link(opts \\ []) do
     name = Keyword.get(opts, :name, __MODULE__)
@@ -42,32 +40,26 @@ defmodule Haptic.Inference.Ollama do
     GenServer.call(pid, :get_model)
   end
 
-  def generate(prompt) when is_binary(prompt) do
-    GenServer.call(__MODULE__, {:generate, prompt})
+  def chat(messages) when is_list(messages) do
+    GenServer.call(__MODULE__, {:chat, messages})
   end
 
-  def generate(prompt, pid) when is_binary(prompt) and is_pid(pid) do
-    GenServer.call(pid, {:generate, prompt})
+  def chat(messages, pid) when is_list(messages) and is_pid(pid) do
+    GenServer.call(pid, {:chat, messages})
   end
 
-  def stream_generate(prompt, opts \\ []) when is_binary(prompt) do
+  def stream_chat(messages, opts \\ []) when is_list(messages) do
     stream_id = Keyword.fetch!(opts, :stream_id)
     buffer_size = Keyword.get(opts, :buffer_size, 100)
 
     {:ok, streamer_pid} = Haptic.Inference.Streamer.start_link(stream_id: stream_id, buffer_size: buffer_size)
 
-    GenServer.cast(__MODULE__, {:stream, streamer_pid, prompt})
+    GenServer.cast(__MODULE__, {:stream_chat, streamer_pid, messages})
     {:ok, streamer_pid}
   end
 
-  # Server Callbacks
-
   def init({url, model, timeout_ms}) do
-    state = %{
-      url: url,
-      model: model,
-      timeout_ms: timeout_ms
-    }
+    state = %{url: url, model: model, timeout_ms: timeout_ms}
     {:ok, state}
   end
 
@@ -85,18 +77,15 @@ defmodule Haptic.Inference.Ollama do
     {:reply, {:ok, state.model}, state}
   end
 
-  def handle_call({:generate, prompt}, _from, state) do
-    result = do_generate(state.url, state.model, prompt, state.timeout_ms)
-
-    {:reply, Haptic.Inference.Fallback.run(prompt, result), state}
+  def handle_call({:chat, messages}, _from, state) do
+    result = do_chat(state.url, state.model, messages, state.timeout_ms)
+    {:reply, Haptic.Inference.Fallback.run(inspect(messages), result), state}
   end
 
-  def handle_cast({:stream, streamer_pid, prompt}, state) do
-    stream_tokens_to_streamer(streamer_pid, prompt, state)
+  def handle_cast({:stream_chat, streamer_pid, messages}, state) do
+    stream_chat_to_streamer(streamer_pid, messages, state)
     {:noreply, state}
   end
-
-  # Internal helpers
 
   defp do_health_check(url, timeout_ms) do
     case :hackney.get("#{url}#{@health_endpoint}", [], [], timeout: timeout_ms) do
@@ -109,30 +98,20 @@ defmodule Haptic.Inference.Ollama do
       {:ok, status_code, _headers, client} ->
         case :hackney.body(client) do
           {:ok, body} ->
-            {:error, Haptic.Error.new(:inference, "Health check failed", %{
-              url: url,
-              status_code: status_code,
-              body: body
-            })}
+            {:error, Haptic.Error.new(:inference, "Health check failed", %{url: url, status_code: status_code, body: body})}
           {:error, reason} ->
             {:error, Haptic.Error.new(:inference, "Health check body read failed", %{url: url, status_code: status_code, reason: inspect(reason)})}
         end
 
       {:error, reason} ->
-        {:error, Haptic.Error.new(:inference, "Health check connection failed", %{
-          url: url,
-          reason: reason
-        })}
+        {:error, Haptic.Error.new(:inference, "Health check connection failed", %{url: url, reason: reason})}
     end
   end
 
   defp parse_health_response(body, url) do
     case Jason.decode(body) do
-      {:ok, %{"models" => models}} ->
-        {:ok, %{"models" => models}}
-
-      _ ->
-        {:error, Haptic.Error.new(:inference, "Invalid health check response", %{url: url})}
+      {:ok, %{"models" => models}} -> {:ok, %{"models" => models}}
+      _ -> {:error, Haptic.Error.new(:inference, "Invalid health check response", %{url: url})}
     end
   end
 
@@ -143,85 +122,53 @@ defmodule Haptic.Inference.Ollama do
         if model in model_names do
           {:ok, model}
         else
-          {:error, Haptic.Error.new(:model_not_found, "Model not found in Ollama", %{
-            model: model,
-            available_models: model_names
-          })}
+          {:error, Haptic.Error.new(:model_not_found, "Model not found in Ollama", %{model: model, available_models: model_names})}
         end
 
-      {:error, error} ->
-        {:error, error}
+      {:error, error} -> {:error, error}
     end
   end
 
-  defp do_generate(url, model, prompt, timeout_ms) do
-    endpoint = "#{url}/api/generate"
-    body = Jason.encode!(%{
-      model: model,
-      prompt: prompt,
-      stream: false
-    })
+  defp do_chat(url, model, messages, timeout_ms) do
+    endpoint = "#{url}/api/chat"
+    body = Jason.encode!(%{model: model, messages: messages, stream: false})
 
-    case :hackney.post(endpoint, [{"Content-Type", "application/json"}], body, [
-      timeout: timeout_ms,
-      recv_timeout: timeout_ms
-    ]) do
+    case :hackney.post(endpoint, [{"Content-Type", "application/json"}], body, [timeout: timeout_ms, recv_timeout: timeout_ms]) do
       {:ok, status_code, _headers, client} when status_code == 200 ->
         case :hackney.body(client) do
           {:ok, response_body} ->
             case Jason.decode(response_body) do
-              {:ok, %{"response" => text}} ->
-                {:ok, %{"done" => true, "model" => model, "response" => text}}
-              {:ok, other} ->
-                {:ok, Map.put(other, "model", model)}
-              {:error, _} ->
-                {:error, Haptic.Error.new(:inference, "Failed to parse generate response", %{url: url})}
+              {:ok, %{"message" => %{"content" => text}}} -> {:ok, %{"done" => true, "model" => model, "response" => text}}
+              {:ok, other} -> {:ok, Map.put(other, "model", model)}
+              {:error, _} -> {:error, Haptic.Error.new(:inference, "Failed to parse /api/chat response", %{url: url})}
             end
-          {:error, reason} -> {:error, Haptic.Error.new(:inference, "Generate body read failed", %{url: url, reason: inspect(reason)})}
+          {:error, reason} -> {:error, Haptic.Error.new(:inference, "Chat body read failed", %{url: url, reason: inspect(reason)})}
         end
 
       {:ok, status_code, _headers, client} ->
         case :hackney.body(client) do
-          {:ok, body} ->
-            {:error, Haptic.Error.new(:inference, "Generate failed", %{
-              url: url,
-              status_code: status_code,
-              body: body
-            })}
-          {:error, reason} ->
-            {:error, Haptic.Error.new(:inference, "Generate body read failed", %{url: url, status_code: status_code, reason: inspect(reason)})}
+          {:ok, body} -> {:error, Haptic.Error.new(:inference, "Chat failed", %{url: url, status_code: status_code, body: body})}
+          {:error, reason} -> {:error, Haptic.Error.new(:inference, "Chat body read failed", %{url: url, status_code: status_code, reason: inspect(reason)})}
         end
 
       {:error, reason} ->
-        {:error, Haptic.Error.new(:inference, "Generate connection failed", %{
-          url: url,
-          reason: reason
-        })}
+        {:error, Haptic.Error.new(:inference, "Chat connection failed", %{url: url, reason: reason})}
     end
   end
 
-  defp stream_tokens_to_streamer(streamer_pid, prompt, state) do
+  defp stream_chat_to_streamer(streamer_pid, messages, state) do
     Task.start(fn ->
       stream_id = Haptic.Inference.Streamer.get_stream_id(streamer_pid)
 
       case stream_id do
         {:ok, sid} ->
-          endpoint = "#{state.url}/api/generate"
-          body = Jason.encode!(%{
-            model: state.model,
-            prompt: prompt,
-            stream: true
-          })
+          endpoint = "#{state.url}/api/chat"
+          body = Jason.encode!(%{model: state.model, messages: messages, stream: true})
 
-          case :hackney.post(endpoint, [{"Content-Type", "application/json"}], body, [
-            timeout: state.timeout_ms,
-            recv_timeout: state.timeout_ms
-          ]) do
+          case :hackney.post(endpoint, [{"Content-Type", "application/json"}], body, [timeout: state.timeout_ms, recv_timeout: state.timeout_ms]) do
             {:ok, status_code, _headers, client} when status_code == 200 ->
               case :hackney.body(client) do
-                {:ok, response_body} ->
-                  process_ndjson_body(response_body, sid)
-
+                {:ok, response_body} -> process_ndjson_body(response_body, sid)
                 {:error, reason} ->
                   Logger.error("Ollama streaming body read failed", %{reason: inspect(reason)})
                   Haptic.Inference.Streamer.stop(sid)
@@ -250,7 +197,7 @@ defmodule Haptic.Inference.Ollama do
     |> Enum.filter(&(&1 != ""))
     |> Enum.each(fn line ->
       case Jason.decode(line) do
-        {:ok, %{"response" => content}} ->
+        {:ok, %{"message" => %{"content" => content}}} ->
           Haptic.Inference.Streamer.push_token(stream_id, content)
 
         {:ok, %{"done" => true}} ->

@@ -1,11 +1,11 @@
 defmodule Haptic.CLI.Session do
   @moduledoc """
-  Interactive agent CLI session.
+  Agent CLI session that drives inference via Ollama /api/chat with
+  proper role-based messages (system, user, assistant).
 
-  Manages a REPL loop: read user input, send to inference, stream response,
-  maintain conversation history. Supports both interactive and autonomous
-  execution modes. The IO output and input functions are injected so any CLI
-  wrapper (Mix task, Burrito binary) can use this.
+  Supports both interactive and autonomous execution modes. The IO output
+  and input functions are injected so any CLI wrapper (Mix task, Burrito
+  binary) can use this.
   """
 
   require Logger
@@ -100,11 +100,11 @@ defmodule Haptic.CLI.Session do
     if Haptic.Agent.Supervisor.get_mode(session.supervisor_pid) == :autonomous do
       handle_autonomous_turn(session, input, output_fn, log_fn, input_fn)
     else
-      prompt = build_prompt(input, session.history)
+      messages = build_messages(input, session.history, nil)
 
-      case Haptic.Agent.Supervisor.validate_prompt(session.supervisor_pid, prompt) do
+      case Haptic.Agent.Supervisor.validate_prompt(session.supervisor_pid, input) do
         :ok ->
-          response = stream_and_collect(prompt, output_fn, session)
+          response = stream_and_collect(messages, output_fn, session)
 
           history = session.history ++ [
             %{role: :user, content: input},
@@ -122,11 +122,11 @@ defmodule Haptic.CLI.Session do
   end
 
   defp handle_autonomous_turn(session, input, output_fn, log_fn, input_fn) do
-    prompt = "#{session.system_prompt}\n\n#{build_prompt(input, session.history)}"
+    messages = build_messages(input, session.history, session.system_prompt)
 
-    case Haptic.Agent.Supervisor.validate_prompt(session.supervisor_pid, prompt) do
+    case Haptic.Agent.Supervisor.validate_prompt(session.supervisor_pid, input) do
       :ok ->
-        response = stream_and_collect(prompt, output_fn, session)
+        response = stream_and_collect(messages, output_fn, session)
 
         history = session.history ++ [
           %{role: :user, content: input},
@@ -181,8 +181,8 @@ defmodule Haptic.CLI.Session do
                 execute_tool(session, tool_call, log_fn)
               end)
 
-            re_prompt = build_tool_results_prompt(response, results)
-            next_response = stream_and_collect(re_prompt, output_fn, session)
+            messages = build_tool_results_messages(response, results, session)
+            next_response = stream_and_collect(messages, output_fn, session)
 
             history = session.history ++ [%{role: :assistant, content: next_response}]
             process_autonomous_response(%{session | history: history}, next_response, output_fn, log_fn, input_fn, iteration + 1)
@@ -233,18 +233,18 @@ defmodule Haptic.CLI.Session do
             end
           end)
 
-        re_prompt = build_tool_results_prompt(response, results)
-        next_response = stream_and_collect(re_prompt, output_fn, session)
+        messages = build_tool_results_messages(response, results, session)
+        next_response = stream_and_collect(messages, output_fn, session)
 
         history = session.history ++ [%{role: :assistant, content: next_response}]
         process_tool_requests(%{session | history: history}, next_response, output_fn, log_fn)
     end
   end
 
-  defp stream_and_collect(prompt, output_fn, session) do
+  defp stream_and_collect(messages, output_fn, session) do
     stream_id = "session-#{System.unique_integer([:positive])}"
 
-    {:ok, _sp} = Haptic.Inference.Ollama.stream_generate(prompt, stream_id: stream_id)
+    {:ok, _sp} = Haptic.Inference.Ollama.stream_chat(messages, stream_id: stream_id)
     :ok = Haptic.Inference.Streamer.subscribe(stream_id, self())
     response = collect_response(stream_id, output_fn, "", session)
     Haptic.Inference.Streamer.stop(stream_id)
@@ -315,8 +315,31 @@ defmodule Haptic.CLI.Session do
   defp log_tool_call({:ask, question}), do: "ask: #{question}"
   defp log_tool_call({:done, summary}), do: "done: #{summary}"
 
-  defp build_tool_results_prompt(response, results) do
-    "#{response}\n\nTool results:\n#{Enum.join(results, "\n")}\n\nContinue."
+  def build_messages(input, history, system_prompt \\ nil) do
+    trimmed = trim_history(history)
+
+    history_messages = Enum.map(trimmed, fn %{role: role, content: content} ->
+      %{role: Atom.to_string(role), content: content}
+    end)
+
+    system = if system_prompt, do: [%{role: "system", content: system_prompt}], else: []
+
+    system ++ history_messages ++ [%{role: "user", content: input}]
+  end
+
+  def build_tool_results_messages(response, results, session) do
+    tool_results = Enum.join(results, "\n")
+    content = "#{response}\n\nTool results:\n#{tool_results}\n\nContinue."
+
+    trimmed = trim_history(session.history)
+
+    history_messages = Enum.map(trimmed, fn %{role: role, content: content} ->
+      %{role: Atom.to_string(role), content: content}
+    end)
+
+    system = if session.system_prompt, do: [%{role: "system", content: session.system_prompt}], else: []
+
+    system ++ history_messages ++ [%{role: "user", content: content}]
   end
 
   defp help_text do
@@ -358,16 +381,6 @@ defmodule Haptic.CLI.Session do
       (if decision_lines == [], do: "", else: "\n" <> Enum.join(decision_lines, "\n")) <>
       (if goal_lines == [], do: "", else: "\n" <> Enum.join(goal_lines, "\n"))
     )
-  end
-
-  def build_prompt(input, history) do
-    trimmed = trim_history(history)
-    context =
-      trimmed
-      |> Enum.map(fn %{role: role, content: content} -> "[#{role}]: #{content}" end)
-      |> Enum.join("\n")
-
-    if context == "" do input else "#{context}\n[user]: #{input}" end
   end
 
   defp trim_history(history) do

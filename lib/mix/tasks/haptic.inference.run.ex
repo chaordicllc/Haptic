@@ -66,8 +66,9 @@ defmodule Mix.Tasks.Haptic.Inference.Run do
     # Start Ollama client
     {:ok, _} = Haptic.Inference.Ollama.start_link(model: model, timeout: timeout_ms)
 
-    # Start streaming
-    {:ok, _streamer_pid} = Haptic.Inference.Ollama.stream_generate(prompt, stream_id: stream_id)
+    # Start streaming via /api/chat
+    messages = [%{role: "user", content: prompt}]
+    {:ok, _streamer_pid} = Haptic.Inference.Ollama.stream_chat(messages, stream_id: stream_id)
 
     # Subscribe to receive tokens
     :ok = Haptic.Inference.Streamer.subscribe(stream_id, self())

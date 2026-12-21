@@ -80,17 +80,27 @@ defmodule Haptic.CLI.SessionTest do
     end
   end
 
-  describe "build_prompt/2" do
-    test "returns input when history is empty" do
-      assert Session.build_prompt("hello", []) == "hello"
+  describe "build_messages/3" do
+    test "returns user message when history and system prompt are empty" do
+      assert Session.build_messages("hello", [], nil) == [%{role: "user", content: "hello"}]
+    end
+
+    test "includes system prompt when provided" do
+      result = Session.build_messages("hello", [], "system prompt here")
+      assert result == [
+        %{role: "system", content: "system prompt here"},
+        %{role: "user", content: "hello"}
+      ]
     end
 
     test "includes history when present" do
       history = [%{role: :user, content: "first"}, %{role: :assistant, content: "ok"}]
-      result = Session.build_prompt("second", history)
-      assert result =~ "[user]: first"
-      assert result =~ "[assistant]: ok"
-      assert result =~ "[user]: second"
+      result = Session.build_messages("second", history, nil)
+      assert result == [
+        %{role: "user", content: "first"},
+        %{role: "assistant", content: "ok"},
+        %{role: "user", content: "second"}
+      ]
     end
   end
 
