@@ -355,6 +355,20 @@ defmodule Haptic.Agent.Supervisor do
   end
 
   @impl true
+  def handle_call({:execute_tool, {:bash, command}}, _from, state) do
+    timeout_ms = Application.get_env(:haptic, :bash_timeout, 30_000)
+    state = Haptic.Agent.State.add_decision(state, "running bash: #{String.slice(command, 0, 80)}")
+
+    case System.cmd("sh", ["-c", command], stderr: :out, parallelism: true, timeout: timeout_ms) do
+      {output, 0} -> {:reply, {:ok, output}, state}
+      {output, exit_code} -> {:reply, {:ok, "(exit #{exit_code}) #{output}"}, state}
+    end
+  catch
+    :exit, {:timeout, _} -> {:reply, {:error, "Command timed out"}, state}
+    :exit, reason -> {:reply, {:error, "Command failed: #{inspect(reason)}"}, state}
+  end
+
+  @impl true
   def handle_call({:execute_tool, {:read, path}}, _from, state) do
     case Haptic.Sandbox.PathValidator.valid_within_sandbox?(path, state.sandbox_path) do
       true ->
