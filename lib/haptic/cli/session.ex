@@ -432,7 +432,6 @@ ls -la
 
   def build_tool_results_messages(_response, results, session) do
     tool_results = Enum.join(results, "\n")
-    content = "Tool results:\n#{tool_results}\n\nContinue."
 
     trimmed = trim_history(session.history)
 
@@ -442,7 +441,7 @@ ls -la
 
     system = if session.system_prompt, do: [%{role: "system", content: session.system_prompt}], else: []
 
-    system ++ history_messages ++ [%{role: "user", content: content}]
+    system ++ history_messages ++ [%{role: "tool", content: tool_results}]
   end
 
   defp help_text do
