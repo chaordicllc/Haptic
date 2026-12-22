@@ -128,13 +128,13 @@ defmodule Haptic.CLI.SessionTest do
   end
 
   describe "build_tool_results_messages/3" do
-    test "includes system prompt, history, and tool results as a tool message" do
+    test "includes system prompt, history, and tool results as a user message" do
       session = %Session{history: [%{role: :user, content: "hello"}], system_prompt: "be an agent"}
       result = Session.build_tool_results_messages("response", ["result: ok"], session)
       assert length(result) == 3
       assert hd(result) == %{role: "system", content: "be an agent"}
       assert Enum.at(result, 1) == %{role: "user", content: "hello"}
-      assert Enum.at(result, 2).role == "tool"
+      assert Enum.at(result, 2).role == "user"
       assert Enum.at(result, 2).content =~ "result: ok"
     end
 
@@ -142,7 +142,7 @@ defmodule Haptic.CLI.SessionTest do
       session = %Session{history: [], system_prompt: nil}
       result = Session.build_tool_results_messages("response", ["result: ok"], session)
       assert length(result) == 1
-      assert hd(result).role == "tool"
+      assert hd(result).role == "user"
     end
   end
 

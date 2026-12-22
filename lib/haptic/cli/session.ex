@@ -255,11 +255,8 @@ ls -la
       true ->
         case parse_tool_requests(response) do
           [] ->
-            log_fn.("\n→ No valid action found. Re-prompting...")
-            messages = build_corrective_messages(session)
-            next_response = stream_and_collect(messages, output_fn, session)
-            history = session.history ++ [%{role: :assistant, content: next_response}]
-            process_autonomous_response(%{session | history: history}, next_response, output_fn, log_fn, input_fn, iteration + 1)
+            log_fn.("\n→ No action found in response. Returning to prompt.")
+            {:continue, session}
 
           tool_calls ->
             log_fn.("\n→ Running #{length(tool_calls)} tool(s)...")
@@ -441,7 +438,7 @@ ls -la
 
     system = if session.system_prompt, do: [%{role: "system", content: session.system_prompt}], else: []
 
-    system ++ history_messages ++ [%{role: "tool", content: tool_results}]
+    system ++ history_messages ++ [%{role: "user", content: "Output:\n#{tool_results}\n\nContinue with the next step."}]
   end
 
   defp help_text do
@@ -483,32 +480,6 @@ ls -la
       (if decision_lines == [], do: "", else: "\n" <> Enum.join(decision_lines, "\n")) <>
       (if goal_lines == [], do: "", else: "\n" <> Enum.join(goal_lines, "\n"))
     )
-  end
-
-  defp build_corrective_messages(session) do
-    content = """
-    FORMAT ERROR. Nothing was executed.
-
-    Return exactly ONE action.
-
-    For a shell command, copy this format:
-
-    [bash]
-    ls -la
-    [/bash]
-
-    Replace only the command between the tags.
-    Do not include any other text.
-    """
-
-    trimmed = trim_history(session.history)
-
-    history_messages = Enum.map(trimmed, fn %{role: role, content: content} ->
-      %{role: Atom.to_string(role), content: content}
-    end)
-
-    system = if session.system_prompt, do: [%{role: "system", content: session.system_prompt}], else: []
-    system ++ history_messages ++ [%{role: "user", content: content}]
   end
 
   defp auto_detect_context_limit(ollama_pid) do
