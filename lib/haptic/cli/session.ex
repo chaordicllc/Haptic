@@ -238,60 +238,46 @@ ls -la
   end
 
   defp do_process_autonomous_response(session, response, output_fn, log_fn, input_fn, iteration) do
-    has_done = String.contains?(response, "[done]") or String.contains?(response, "[/done]")
-    has_ask = String.contains?(response, "[ask]") or String.contains?(response, "[/ask]")
-    has_bash = String.contains?(response, "[bash]") or String.contains?(response, "[tool:")
+    cond do
+      String.contains?(response, "[done]") ->
+        summary = parse_done(response)
+        log_fn.("→ Task complete: #{summary}")
+        {:continue, session}
 
-    action_count = [has_done, has_ask, has_bash] |> Enum.count(& &1)
+      String.contains?(response, "[ask]") ->
+        question = parse_ask_request(response)
+        log_fn.("\n[Agent asks]: #{question}")
+        output_fn.("Your response: ")
+        user_response = input_fn.(question)
+        log_fn.("")
+        handle_autonomous_turn(session, user_response, output_fn, log_fn, input_fn)
 
-    if action_count != 1 do
-      log_fn.("\n→ Expected exactly one action, found #{action_count}. Re-prompting...")
-      messages = build_corrective_messages(session)
-      next_response = stream_and_collect(messages, output_fn, session)
-      history = session.history ++ [%{role: :assistant, content: next_response}]
-      process_autonomous_response(%{session | history: history}, next_response, output_fn, log_fn, input_fn, iteration + 1)
-    else
-      cond do
-        has_done ->
-          summary = parse_done(response)
-          log_fn.("→ Task complete: #{summary}")
-          {:continue, session}
+      true ->
+        case parse_tool_requests(response) do
+          [] ->
+            log_fn.("\n→ No valid action found. Re-prompting...")
+            messages = build_corrective_messages(session)
+            next_response = stream_and_collect(messages, output_fn, session)
+            history = session.history ++ [%{role: :assistant, content: next_response}]
+            process_autonomous_response(%{session | history: history}, next_response, output_fn, log_fn, input_fn, iteration + 1)
 
-        has_ask ->
-          question = parse_ask_request(response)
-          log_fn.("\n[Agent asks]: #{question}")
-          output_fn.("Your response: ")
-          user_response = input_fn.(question)
-          log_fn.("")
-          handle_autonomous_turn(session, user_response, output_fn, log_fn, input_fn)
+          tool_calls ->
+            log_fn.("\n→ Running #{length(tool_calls)} tool(s)...")
 
-        has_bash ->
-          case parse_tool_requests(response) do
-            [] ->
-              log_fn.("\n→ No valid action found. Re-prompting...")
-              messages = build_corrective_messages(session)
-              next_response = stream_and_collect(messages, output_fn, session)
-              history = session.history ++ [%{role: :assistant, content: next_response}]
-              process_autonomous_response(%{session | history: history}, next_response, output_fn, log_fn, input_fn, iteration + 1)
+            results =
+              Enum.map(tool_calls, fn tool_call ->
+                log_fn.("  #{log_tool_call(tool_call)}")
+                result = execute_tool(session, tool_call, log_fn)
+                output_fn.("\n#{result}\n")
+                result
+              end)
 
-            tool_calls ->
-              log_fn.("\n→ Running #{length(tool_calls)} tool(s)...")
+            messages = build_tool_results_messages(response, results, session)
+            next_response = stream_and_collect(messages, output_fn, session)
 
-              results =
-                Enum.map(tool_calls, fn tool_call ->
-                  log_fn.("  #{log_tool_call(tool_call)}")
-                  result = execute_tool(session, tool_call, log_fn)
-                  output_fn.("\n#{result}\n")
-                  result
-                end)
-
-              messages = build_tool_results_messages(response, results, session)
-              next_response = stream_and_collect(messages, output_fn, session)
-
-              history = session.history ++ [%{role: :assistant, content: next_response}]
-              process_autonomous_response(%{session | history: history}, next_response, output_fn, log_fn, input_fn, iteration + 1)
-          end
-      end
+            history = session.history ++ [%{role: :assistant, content: next_response}]
+            process_autonomous_response(%{session | history: history}, next_response, output_fn, log_fn, input_fn, iteration + 1)
+        end
     end
   end
 
@@ -444,9 +430,9 @@ ls -la
     system ++ history_messages ++ [%{role: "user", content: input}]
   end
 
-  def build_tool_results_messages(response, results, session) do
+  def build_tool_results_messages(_response, results, session) do
     tool_results = Enum.join(results, "\n")
-    content = "#{response}\n\nTool results:\n#{tool_results}\n\nContinue."
+    content = "Tool results:\n#{tool_results}\n\nContinue."
 
     trimmed = trim_history(session.history)
 
