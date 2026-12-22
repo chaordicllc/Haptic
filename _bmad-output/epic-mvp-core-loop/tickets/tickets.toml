@@ -121,3 +121,12 @@ description = "The default model is hardcoded to mistral:7b in Haptic.Inference.
 verify = "Set Haptic.Config.put(:default_model, :qwen3) then start a session — the model is qwen3 without passing --model."
 after = [1]
 risk = "low"
+
+[[entry]]
+id = 11
+type = "story"
+title = "Protocol simplification and harness enforcement"
+description = "Simplify the tool protocol from [tool: bash] to [bash] (no tool name when only one tool exists). Add harness-level enforcement: one action per generation, response validation, automatic format recovery with corrective re-prompt, standardized tool result format, Ollama stop sequences, and GBNF constrained decoding grammar. Conservative sampling defaults (temp 0.1, top_p 0.9, top_k 20). Based on system-prompt-suggestions.md analysis."
+verify = "Start autonomous mode. Model emits [bash] instead of [tool: bash]. Invalid responses trigger corrective re-prompt instead of failing silently. One action per generation is enforced by the harness."
+after = [1]
+risk = "medium"

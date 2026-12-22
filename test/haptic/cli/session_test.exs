@@ -200,33 +200,48 @@ defmodule Haptic.CLI.SessionTest do
       assert Session.parse_tool_requests("just a normal response") == []
     end
 
-    test "parses read tool request" do
+    test "parses new [bash] format" do
+      assert Session.parse_tool_requests("[bash]\nls -la\n[/bash]") == [{:bash, "ls -la"}]
+    end
+
+    test "parses new [bash] format inline" do
+      assert Session.parse_tool_requests("[bash] echo hello [/bash]") == [{:bash, "echo hello"}]
+    end
+
+    test "parses old [tool: bash] format" do
+      assert Session.parse_tool_requests("[tool: bash] ls -la [/tool]") == [{:bash, "ls -la"}]
+    end
+
+    test "parses old [tool: read] format" do
       assert Session.parse_tool_requests("[tool: read] /path/file.txt [/tool]") == [{:read, "/path/file.txt"}]
     end
 
-    test "parses write tool request" do
+    test "parses old [tool: write] format" do
       assert Session.parse_tool_requests("[tool: write] /path/file.txt content here [/tool]") ==
         [{:write, "/path/file.txt", "content here"}]
     end
 
-    test "parses bash tool request" do
-      assert Session.parse_tool_requests("[tool: bash] ls -la [/tool]") == [{:bash, "ls -la"}]
-    end
-
-    test "parses multiple tool requests" do
-      response = "[tool: read] /a.txt [/tool] and [tool: write] /b.txt data [/tool]"
-      result = Session.parse_tool_requests(response)
-      assert result == [{:read, "/a.txt"}, {:write, "/b.txt", "data"}]
-    end
-
-    test "parses glob and grep tool requests" do
+    test "parses old [tool: glob] format" do
       assert Session.parse_tool_requests("[tool: glob] **/*.ex [/tool]") == [{:glob, "**/*.ex"}]
+    end
+
+    test "parses old [tool: grep] format" do
       assert Session.parse_tool_requests("[tool: grep] defmodule [/tool]") == [{:grep, "defmodule"}]
+    end
+
+    test "new format takes priority over old" do
+      response = "[bash]\nls\n[/bash]\n[tool: bash] extra [/tool]"
+      result = Session.parse_tool_requests(response)
+      assert result == [{:bash, "ls"}, {:bash, "extra"}]
     end
   end
 
   describe "parse_ask_request/1" do
-    test "parses ask request" do
+    test "parses new [ask] format" do
+      assert Session.parse_ask_request("[ask]\nWhich database?\n[/ask]") == "Which database?"
+    end
+
+    test "parses old [ask:user] format" do
       assert Session.parse_ask_request("[ask:user] What file should I edit? [/ask]") == "What file should I edit?"
     end
 

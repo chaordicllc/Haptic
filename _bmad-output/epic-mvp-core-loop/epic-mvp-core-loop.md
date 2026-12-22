@@ -103,6 +103,20 @@ Tests use ExUnit with two tiers:
 
 Current coverage: **73.6%** (unit tests). Integration tests excluded from coverage calculation. The remaining gap is streaming integration paths and Mix tasks which require real IO.
 
+## Design Guidance (from system-prompt-suggestions.md)
+
+The system prompt was redesigned based on expert analysis in `system-prompt-suggestions.md`. Key principles:
+
+- **Make the harness responsible for enforcing rules.** Every deterministic responsibility moved out of the model frees reasoning capacity for engineering work.
+- **One action per generation.** Enforced by the harness, not just suggested. Prevents the model from hallucinating tool results.
+- **Positive examples only.** Negative examples (like `Bad: [tool: echo]`) cause models to imitate the bad format.
+- **Simplify protocol.** When only one tool exists, `[bash]` is clearer than `[tool: bash]`.
+- **Constrained decoding.** Ollama GBNF grammars prevent invalid tool names from being generated at all.
+- **Conservative sampling.** Temperature 0.1, Top P 0.9, Top K 20 for consistent output.
+- **Automatic format recovery.** Invalid responses trigger a short corrective re-prompt, not a crash or silent failure.
+
+See `system-prompt-suggestions.md` for the full analysis. These improvements are tracked in S11.
+
 ## Corrections
 
 - **S8 corrects S1's endpoint choice:** S1 used Ollama `/api/generate` (flat prompt) for system prompt delivery. The system prompt was prepended as dead text — the model never saw it as a system instruction. S8 replaces all usage with `/api/chat` and proper role-based messages (`system`, `user`, `assistant`). The S1 acceptance criteria (`MVP-REQ-01a`) are now met.

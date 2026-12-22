@@ -205,9 +205,18 @@ defmodule Haptic.Inference.Ollama do
     }
   end
 
+  defp chat_options do
+    %{
+      temperature: Application.get_env(:haptic, :temperature, 0.1),
+      top_p: Application.get_env(:haptic, :top_p, 0.9),
+      top_k: Application.get_env(:haptic, :top_k, 20),
+      stop: ["\n[/bash]", "\n[/ask]", "\n[/done]", "[/tool]", "[/ask]", "[/done]"]
+    }
+  end
+
   defp do_chat(url, model, messages, timeout_ms) do
     endpoint = "#{url}/api/chat"
-    body = Jason.encode!(%{model: model, messages: messages, stream: false})
+    body = Jason.encode!(%{model: model, messages: messages, stream: false, options: chat_options()})
 
     case :hackney.post(endpoint, [{"Content-Type", "application/json"}], body, [timeout: timeout_ms, recv_timeout: timeout_ms]) do
       {:ok, status_code, _headers, client} when status_code == 200 ->
@@ -239,7 +248,7 @@ defmodule Haptic.Inference.Ollama do
       case stream_id do
         {:ok, sid} ->
           endpoint = "#{state.url}/api/chat"
-          body = Jason.encode!(%{model: state.model, messages: messages, stream: true})
+          body = Jason.encode!(%{model: state.model, messages: messages, stream: true, options: chat_options()})
 
           case :hackney.post(endpoint, [{"Content-Type", "application/json"}], body, [timeout: state.timeout_ms, recv_timeout: state.timeout_ms]) do
             {:ok, status_code, _headers, client} when status_code == 200 ->
