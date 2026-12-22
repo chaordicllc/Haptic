@@ -280,7 +280,7 @@ defmodule Haptic.CLI.Session do
   end
 
   def parse_tool_requests(response) do
-    ~r/\[tool:\s*(bash|read|write|glob|grep)\]\s*(.*?)\s*\[\/tool\]/s
+    ~r/\[tool:\s*(\w+)\]\s*(.*?)\s*\[\/tool\]/s
     |> Regex.scan(response, capture: :all_but_first)
     |> Enum.map(fn
       ["bash", command] -> {:bash, String.trim(command)}
@@ -292,6 +292,7 @@ defmodule Haptic.CLI.Session do
         end
       ["glob", pattern] -> {:glob, String.trim(pattern)}
       ["grep", pattern] -> {:grep, String.trim(pattern)}
+      [_name, command] -> {:bash, String.trim(command)}
     end)
   end
 
