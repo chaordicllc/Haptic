@@ -376,13 +376,21 @@ ls -la
   end
 
   def parse_tool_requests(response) do
-    new = ~r/\[bash\]\s*(.*?)\s*\[\/bash\]/s
+    closed = ~r/\[bash\]\s*(.*?)\s*\[\/bash\]/s
+    unclosed = ~r/\[bash\]\s*(.*?)(?:\z|(?=\n\[))/s
     old = ~r/\[tool:\s*(\w+)\]\s*(.*?)\s*\[\/tool\]/s
 
     old_matches = Regex.scan(old, response, capture: :all_but_first)
-    new_matches = Regex.scan(new, response, capture: :all_but_first)
+    closed_matches = Regex.scan(closed, response, capture: :all_but_first)
 
-    (new_matches ++ old_matches)
+    unclosed_matches =
+      if closed_matches == [] do
+        Regex.scan(unclosed, response, capture: :all_but_first)
+      else
+        []
+      end
+
+    (closed_matches ++ unclosed_matches ++ old_matches)
     |> Enum.map(fn
       [command] -> {:bash, String.trim(command)}
       ["bash", command] -> {:bash, String.trim(command)}
