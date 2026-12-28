@@ -411,7 +411,11 @@ Do not add explanations or greetings outside those tags.
       nil ->
         case Regex.run(~r/\[ask:user\]\s*(.*?)\s*\[\/ask\]/s, response, capture: :all_but_first) do
           [question] -> String.trim(question)
-          nil -> ""
+          nil ->
+            case Regex.run(~r/\[ask\]\s*(.+?)(?:\z|$)/s, response, capture: :all_but_first) do
+              [question] -> String.trim(question)
+              nil -> ""
+            end
         end
     end
   end
@@ -419,7 +423,11 @@ Do not add explanations or greetings outside those tags.
   def parse_done(response) do
     case Regex.run(~r/\[done\]\s*(.*?)\s*\[\/done\]/s, response, capture: :all_but_first) do
       [summary] -> String.trim(summary)
-      nil -> ""
+      nil ->
+        case Regex.run(~r/\[done\]\s*(.+?)(?:\z|$)/s, response, capture: :all_but_first) do
+          [summary] -> String.trim(summary)
+          nil -> ""
+        end
     end
   end
 
