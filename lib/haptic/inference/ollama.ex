@@ -7,6 +7,80 @@ defmodule Haptic.Inference.Ollama do
   @health_endpoint "/api/tags"
   @show_endpoint "/api/show"
 
+  @tools [
+    %{
+      type: "function",
+      function: %{
+        name: "bash",
+        description: "Execute a shell command and return stdout, stderr, and exit code",
+        parameters: %{
+          type: "object",
+          properties: %{
+            command: %{type: "string", description: "The shell command to execute"}
+          },
+          required: ["command"]
+        }
+      }
+    },
+    %{
+      type: "function",
+      function: %{
+        name: "read",
+        description: "Read the contents of a file at the given path",
+        parameters: %{
+          type: "object",
+          properties: %{
+            path: %{type: "string", description: "Path to the file to read"}
+          },
+          required: ["path"]
+        }
+      }
+    },
+    %{
+      type: "function",
+      function: %{
+        name: "write",
+        description: "Write content to a file at the given path",
+        parameters: %{
+          type: "object",
+          properties: %{
+            path: %{type: "string", description: "Path to the file to write"},
+            content: %{type: "string", description: "The content to write"}
+          },
+          required: ["path", "content"]
+        }
+      }
+    },
+    %{
+      type: "function",
+      function: %{
+        name: "glob",
+        description: "List files matching a glob pattern (e.g. **/*.ex)",
+        parameters: %{
+          type: "object",
+          properties: %{
+            pattern: %{type: "string", description: "The glob pattern to match"}
+          },
+          required: ["pattern"]
+        }
+      }
+    },
+    %{
+      type: "function",
+      function: %{
+        name: "grep",
+        description: "Search file contents with a regex pattern, returning matching lines with file paths and line numbers",
+        parameters: %{
+          type: "object",
+          properties: %{
+            pattern: %{type: "string", description: "The regex pattern to search for"}
+          },
+          required: ["pattern"]
+        }
+      }
+    }
+  ]
+
   def start_link(opts \\ []) do
     name = Keyword.get(opts, :name, __MODULE__)
     url = Keyword.get(opts, :url, @default_url)
@@ -209,21 +283,23 @@ defmodule Haptic.Inference.Ollama do
     %{
       temperature: Application.get_env(:haptic, :temperature, 0.1),
       top_p: Application.get_env(:haptic, :top_p, 0.9),
-      top_k: Application.get_env(:haptic, :top_k, 20),
-      stop: ["\n[/bash]", "\n[/ask]", "\n[/done]", "[/tool]", "[/ask]", "[/done]"]
+      top_k: Application.get_env(:haptic, :top_k, 20)
     }
   end
 
   defp do_chat(url, model, messages, timeout_ms) do
     endpoint = "#{url}/api/chat"
-    body = Jason.encode!(%{model: model, messages: messages, stream: false, options: chat_options()})
+    body = Jason.encode!(%{model: model, messages: messages, tools: @tools, stream: false, options: chat_options()})
 
     case :hackney.post(endpoint, [{"Content-Type", "application/json"}], body, [timeout: timeout_ms, recv_timeout: timeout_ms]) do
       {:ok, status_code, _headers, client} when status_code == 200 ->
         case :hackney.body(client) do
           {:ok, response_body} ->
             case Jason.decode(response_body) do
-              {:ok, %{"message" => %{"content" => text}}} -> {:ok, %{"done" => true, "model" => model, "response" => text}}
+              {:ok, %{"message" => %{"content" => text} = msg}} ->
+                result = %{"done" => true, "model" => model, "response" => text}
+                result = if msg["tool_calls"], do: Map.put(result, "tool_calls", msg["tool_calls"]), else: result
+                {:ok, result}
               {:ok, other} -> {:ok, Map.put(other, "model", model)}
               {:error, _} -> {:error, Haptic.Error.new(:inference, "Failed to parse /api/chat response", %{url: url})}
             end
@@ -248,7 +324,7 @@ defmodule Haptic.Inference.Ollama do
       case stream_id do
         {:ok, sid} ->
           endpoint = "#{state.url}/api/chat"
-          body = Jason.encode!(%{model: state.model, messages: messages, stream: true, options: chat_options()})
+          body = Jason.encode!(%{model: state.model, messages: messages, tools: @tools, stream: true, options: chat_options()})
 
           case :hackney.post(endpoint, [{"Content-Type", "application/json"}], body, [timeout: state.timeout_ms, recv_timeout: state.timeout_ms]) do
             {:ok, status_code, _headers, client} when status_code == 200 ->
@@ -284,6 +360,12 @@ defmodule Haptic.Inference.Ollama do
     |> Enum.filter(&(&1 != ""))
     |> Enum.each(fn line ->
       case Jason.decode(line) do
+        {:ok, %{"message" => %{"content" => content, "tool_calls" => tool_calls}}} ->
+          if content != "" do
+            Haptic.Inference.Streamer.push_token(stream_id, content)
+          end
+          Haptic.Inference.Streamer.push_tool_calls(stream_id, tool_calls)
+
         {:ok, %{"message" => %{"content" => content}}} ->
           Haptic.Inference.Streamer.push_token(stream_id, content)
 

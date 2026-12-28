@@ -18,7 +18,7 @@ defmodule Haptic.Integration.AutonomousLoopTest do
               {:ok, _} = :gen_tcp.recv(client, 0, 10_000)
               :gen_tcp.send(client,
                 "HTTP/1.0 200 OK\r\nContent-Type: application/x-ndjson\r\n\r\n" <>
-                ~s'{"message":{"role":"assistant","content":"[tool: bash] echo hello\\n[/tool]"}}\n' <>
+                ~s'{"message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"bash","arguments":"{\\"command\\":\\"echo hello\\"}"}}]}}\n' <>
                 ~s'{"done":true}'
               )
               :gen_tcp.close(client)
@@ -54,7 +54,7 @@ defmodule Haptic.Integration.AutonomousLoopTest do
         supervisor_pid: sp,
         model: "test",
         history: [],
-        system_prompt: "You are a coding agent. Use [tool: bash]"
+        system_prompt: "You are a coding agent."
       }
 
       log_fn = fn msg -> send(self(), {:log, msg}) end
@@ -62,10 +62,6 @@ defmodule Haptic.Integration.AutonomousLoopTest do
       result = Session.turn(session, "run ls", fn _ -> :ok end, log_fn)
 
       assert {:continue, updated} = result
-      history_assistant_msgs = Enum.filter(updated.history, &(&1.role == :assistant))
-      assert length(history_assistant_msgs) >= 1
-      assert hd(history_assistant_msgs).content =~ "[tool: bash]"
-
       assert_receive {:log, "\n→ Running 1 tool(s)..."}, 500
       assert_receive {:log, "  bash echo hello"}, 500
     end

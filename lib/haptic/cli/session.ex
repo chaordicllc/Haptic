@@ -11,22 +11,12 @@ defmodule Haptic.CLI.Session do
   require Logger
 
   @default_system_prompt ~s"""
-You respond with exactly one of these:
+You are an autonomous coding agent. You have tools available for bash, reading/writing files, and searching.
 
-[bash]
-any shell command
-[/bash]
+Use [ask]...[/ask] when you need input from the user.
+Use [done]...[/done] when the task is complete.
 
-[ask]
-a question for the user
-[/ask]
-
-[done]
-what you accomplished
-[/done]
-
-Do not write anything else. No explanations. No greetings. Just the tag.
-Every shell command uses [bash]...[/bash].
+Do not write anything else outside the tags. No explanations. No greetings.
 """
 
   defstruct [:ollama_pid, :supervisor_pid, :model, :history, :system_prompt]
@@ -110,11 +100,17 @@ Every shell command uses [bash]...[/bash].
 
       case Haptic.Agent.Supervisor.validate_prompt(session.supervisor_pid, input) do
         :ok ->
-          response = stream_and_collect(messages, output_fn, session)
+          {response, tool_calls} = stream_and_collect(messages, output_fn, session)
+
+          assistant_msg = if tool_calls != [] do
+            %{role: :assistant, content: response, tool_calls: tool_calls}
+          else
+            %{role: :assistant, content: response}
+          end
 
           history = session.history ++ [
             %{role: :user, content: input},
-            %{role: :assistant, content: response}
+            assistant_msg
           ]
 
           session = process_tool_requests(%{session | history: history}, response, output_fn, log_fn)
@@ -132,14 +128,20 @@ Every shell command uses [bash]...[/bash].
 
     case Haptic.Agent.Supervisor.validate_prompt(session.supervisor_pid, input) do
       :ok ->
-        response = stream_and_collect(messages, output_fn, session)
+        {response, tool_calls} = stream_and_collect(messages, output_fn, session)
+
+        assistant_msg = if tool_calls != [] do
+          %{role: :assistant, content: response, tool_calls: tool_calls}
+        else
+          %{role: :assistant, content: response}
+        end
 
         history = session.history ++ [
           %{role: :user, content: input},
-          %{role: :assistant, content: response}
+          assistant_msg
         ]
 
-        process_autonomous_response(%{session | history: history}, response, output_fn, log_fn, input_fn)
+        process_autonomous_response(%{session | history: history}, response, tool_calls, output_fn, log_fn, input_fn)
 
       {:error, reason} ->
         log_fn.("Error: #{inspect(reason)}")
@@ -149,17 +151,42 @@ Every shell command uses [bash]...[/bash].
 
   @max_autonomous_iterations 50
 
-  defp process_autonomous_response(session, response, output_fn, log_fn, input_fn, iteration \\ 0) do
+  defp process_autonomous_response(session, response, tool_calls, output_fn, log_fn, input_fn, iteration \\ 0) do
     if iteration >= @max_autonomous_iterations do
       log_fn.("→ Max autonomous iterations (#{@max_autonomous_iterations}) reached, returning to prompt")
       {:continue, session}
     else
-      do_process_autonomous_response(session, response, output_fn, log_fn, input_fn, iteration)
+      do_process_autonomous_response(session, response, tool_calls, output_fn, log_fn, input_fn, iteration)
     end
   end
 
-  defp do_process_autonomous_response(session, response, output_fn, log_fn, input_fn, iteration) do
+  defp do_process_autonomous_response(session, response, tool_calls, output_fn, log_fn, input_fn, iteration) do
     cond do
+      tool_calls != [] ->
+        parsed = Enum.map(tool_calls, &parse_native_tool_call/1)
+        log_fn.("\n→ Running #{length(parsed)} tool(s)...")
+
+        results_with_ids =
+          Enum.zip(tool_calls, parsed)
+          |> Enum.map(fn {_tc, {call_id, tool_tuple}} ->
+            log_fn.("  #{log_tool_call(tool_tuple)}")
+            result = execute_tool(session, tool_tuple, log_fn)
+            output_fn.("\n#{result}\n")
+            {call_id, result}
+          end)
+
+        messages = build_tool_results_messages(results_with_ids, session)
+        {next_response, next_tool_calls} = stream_and_collect(messages, output_fn, session)
+
+        assistant_msg = if next_tool_calls != [] do
+          %{role: :assistant, content: next_response, tool_calls: next_tool_calls}
+        else
+          %{role: :assistant, content: next_response}
+        end
+
+        history = session.history ++ [assistant_msg]
+        process_autonomous_response(%{session | history: history}, next_response, next_tool_calls, output_fn, log_fn, input_fn, iteration + 1)
+
       String.contains?(response, "[done]") ->
         summary = parse_done(response)
         log_fn.("→ Task complete: #{summary}")
@@ -179,25 +206,50 @@ Every shell command uses [bash]...[/bash].
             log_fn.("\n→ No action found in response. Returning to prompt.")
             {:continue, session}
 
-          tool_calls ->
-            log_fn.("\n→ Running #{length(tool_calls)} tool(s)...")
-
+          legacy_calls ->
+            log_fn.("\n→ Running #{length(legacy_calls)} legacy tool(s)...")
             results =
-              Enum.map(tool_calls, fn tool_call ->
+              Enum.map(legacy_calls, fn tool_call ->
                 log_fn.("  #{log_tool_call(tool_call)}")
                 result = execute_tool(session, tool_call, log_fn)
                 output_fn.("\n#{result}\n")
                 result
               end)
 
-            messages = build_tool_results_messages(response, results, session)
-            next_response = stream_and_collect(messages, output_fn, session)
+            results_with_ids = Enum.map(results, &{"call_#{System.unique_integer([:positive])}", &1})
+            messages = build_tool_results_messages(results_with_ids, session)
+            {next_response, next_tool_calls} = stream_and_collect(messages, output_fn, session)
 
-            history = session.history ++ [%{role: :assistant, content: next_response}]
-            process_autonomous_response(%{session | history: history}, next_response, output_fn, log_fn, input_fn, iteration + 1)
+            assistant_msg = if next_tool_calls != [] do
+              %{role: :assistant, content: next_response, tool_calls: next_tool_calls}
+            else
+              %{role: :assistant, content: next_response}
+            end
+
+            history = session.history ++ [assistant_msg]
+            process_autonomous_response(%{session | history: history}, next_response, next_tool_calls, output_fn, log_fn, input_fn, iteration + 1)
         end
     end
   end
+
+  defp parse_native_tool_call(%{"id" => call_id, "function" => %{"name" => name, "arguments" => args_json}}) do
+    args = Jason.decode!(args_json)
+    tool_tuple = tool_args_to_tuple(name, args)
+    {call_id, tool_tuple}
+  end
+
+  defp parse_native_tool_call(%{"function" => %{"name" => name, "arguments" => args_json}}) do
+    args = Jason.decode!(args_json)
+    tool_tuple = tool_args_to_tuple(name, args)
+    {"call_#{System.unique_integer([:positive])}", tool_tuple}
+  end
+
+  defp tool_args_to_tuple("bash", %{"command" => cmd}), do: {:bash, cmd}
+  defp tool_args_to_tuple("read", %{"path" => path}), do: {:read, path}
+  defp tool_args_to_tuple("write", %{"path" => path, "content" => content}), do: {:write, path, content}
+  defp tool_args_to_tuple("glob", %{"pattern" => pattern}), do: {:glob, pattern}
+  defp tool_args_to_tuple("grep", %{"pattern" => pattern}), do: {:grep, pattern}
+  defp tool_args_to_tuple(_name, _args), do: {:error, :unknown_tool}
 
   defp execute_tool(_session, {:ask, _question}, _log_fn) do
     "result: (handled by session)"
@@ -205,6 +257,10 @@ Every shell command uses [bash]...[/bash].
 
   defp execute_tool(_session, {:done, _summary}, _log_fn) do
     "result: (handled by session)"
+  end
+
+  defp execute_tool(_session, {:error, reason}, _log_fn) do
+    "error: #{inspect(reason)}"
   end
 
   defp execute_tool(session, tool_call, _log_fn) do
@@ -232,10 +288,17 @@ Every shell command uses [bash]...[/bash].
             end
           end)
 
-        messages = build_tool_results_messages(response, results, session)
-        next_response = stream_and_collect(messages, output_fn, session)
+        results_with_ids = Enum.map(results, &{"call_#{System.unique_integer([:positive])}", &1})
+        messages = build_tool_results_messages(results_with_ids, session)
+        {next_response, next_tool_calls} = stream_and_collect(messages, output_fn, session)
 
-        history = session.history ++ [%{role: :assistant, content: next_response}]
+        assistant_msg = if next_tool_calls != [] do
+          %{role: :assistant, content: next_response, tool_calls: next_tool_calls}
+        else
+          %{role: :assistant, content: next_response}
+        end
+
+        history = session.history ++ [assistant_msg]
         process_tool_requests(%{session | history: history}, next_response, output_fn, log_fn)
     end
   end
@@ -245,13 +308,13 @@ Every shell command uses [bash]...[/bash].
 
     {:ok, _sp} = Haptic.Inference.Ollama.stream_chat(messages, stream_id: stream_id)
     :ok = Haptic.Inference.Streamer.subscribe(stream_id, self())
-    response = collect_response(stream_id, output_fn, "", session)
+    {response, tool_calls} = collect_response(stream_id, output_fn, "", [], session)
     Haptic.Inference.Streamer.stop(stream_id)
 
-    response
+    {response, tool_calls}
   end
 
-  defp collect_response(stream_id, output_fn, acc, session) do
+  defp collect_response(stream_id, output_fn, text_acc, tools_acc, session) do
     timeout =
       cond do
         session != nil and Haptic.Agent.Supervisor.get_mode(session.supervisor_pid) == :autonomous ->
@@ -261,21 +324,23 @@ Every shell command uses [bash]...[/bash].
       end
 
     receive do
-      {:stream_end, ^stream_id} -> acc
+      {:stream_end, ^stream_id} -> {text_acc, tools_acc}
       {:stream_token, ^stream_id, token} ->
         output_fn.(token)
-        collect_response(stream_id, output_fn, acc <> token, session)
-      %{token: "", stream_id: ^stream_id} -> acc
+        collect_response(stream_id, output_fn, text_acc <> token, tools_acc, session)
+      %{tool_calls: tool_calls, stream_id: ^stream_id} ->
+        collect_response(stream_id, output_fn, text_acc, tools_acc ++ tool_calls, session)
+      %{token: "", stream_id: ^stream_id} -> {text_acc, tools_acc}
       %{token: token, stream_id: ^stream_id} ->
         output_fn.(token)
-        collect_response(stream_id, output_fn, acc <> token, session)
+        collect_response(stream_id, output_fn, text_acc <> token, tools_acc, session)
       %{stream_error: reason, stream_id: ^stream_id} ->
         output_fn.("\n[Stream error: #{reason}]")
-        acc
+        {text_acc, tools_acc}
     after
       timeout ->
         output_fn.("\n[Stream timeout after #{timeout}ms]")
-        acc
+        {text_acc, tools_acc}
     end
   end
 
@@ -339,8 +404,13 @@ Every shell command uses [bash]...[/bash].
   def build_messages(input, history, system_prompt \\ nil) do
     trimmed = trim_history(history)
 
-    history_messages = Enum.map(trimmed, fn %{role: role, content: content} ->
-      %{role: Atom.to_string(role), content: content}
+    history_messages = Enum.map(trimmed, fn %{role: role, content: content} = msg ->
+      base = %{role: Atom.to_string(role), content: content}
+      if msg[:tool_calls] do
+        Map.put(base, "tool_calls", msg.tool_calls)
+      else
+        base
+      end
     end)
 
     system = if system_prompt, do: [%{role: "system", content: system_prompt}], else: []
@@ -348,18 +418,25 @@ Every shell command uses [bash]...[/bash].
     system ++ history_messages ++ [%{role: "user", content: input}]
   end
 
-  def build_tool_results_messages(_response, results, session) do
-    tool_results = Enum.join(results, "\n")
-
+  def build_tool_results_messages(results_with_ids, session) do
     trimmed = trim_history(session.history)
 
-    history_messages = Enum.map(trimmed, fn %{role: role, content: content} ->
-      %{role: Atom.to_string(role), content: content}
+    history_messages = Enum.map(trimmed, fn %{role: role, content: content} = msg ->
+      base = %{role: Atom.to_string(role), content: content}
+      if msg[:tool_calls] do
+        Map.put(base, "tool_calls", msg.tool_calls)
+      else
+        base
+      end
     end)
 
     system = if session.system_prompt, do: [%{role: "system", content: session.system_prompt}], else: []
 
-    system ++ history_messages ++ [%{role: "user", content: "Output:\n#{tool_results}\n\nContinue with the next step."}]
+    tool_results = Enum.map(results_with_ids, fn {call_id, result} ->
+      %{role: "tool", content: result, tool_call_id: call_id}
+    end)
+
+    system ++ history_messages ++ tool_results
   end
 
   defp help_text do

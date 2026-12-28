@@ -243,10 +243,21 @@ defmodule Haptic.Inference.Streamer do
     {:reply, {:ok, state.stats}, state}
   end
 
+  def push_tool_calls(stream_id, tool_calls) when is_binary(stream_id) do
+    with_streamer(stream_id, fn pid ->
+      GenServer.cast(pid, {:push_tool_calls, tool_calls})
+    end)
+  end
+
   def push_error(stream_id, reason) when is_binary(stream_id) do
     with_streamer(stream_id, fn pid ->
       GenServer.cast(pid, {:push_error, reason})
     end)
+  end
+
+  def handle_cast({:push_tool_calls, tool_calls}, state) do
+    broadcast_to_subscribers(state.subscribers, %{tool_calls: tool_calls, stream_id: state.stream_id})
+    {:noreply, state}
   end
 
   def handle_cast({:push_error, reason}, state) do

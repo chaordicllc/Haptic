@@ -127,22 +127,25 @@ defmodule Haptic.CLI.SessionTest do
     end
   end
 
-  describe "build_tool_results_messages/3" do
-    test "includes system prompt, history, and tool results as a user message" do
+  describe "build_tool_results_messages/2" do
+    test "includes system prompt, history, and tool results as tool role messages" do
       session = %Session{history: [%{role: :user, content: "hello"}], system_prompt: "be an agent"}
-      result = Session.build_tool_results_messages("response", ["result: ok"], session)
-      assert length(result) == 3
+      result = Session.build_tool_results_messages([{"call_1", "result: ok"}, {"call_2", "result: done"}], session)
+      assert length(result) == 4
       assert hd(result) == %{role: "system", content: "be an agent"}
       assert Enum.at(result, 1) == %{role: "user", content: "hello"}
-      assert Enum.at(result, 2).role == "user"
-      assert Enum.at(result, 2).content =~ "result: ok"
+      assert Enum.at(result, 2).role == "tool"
+      assert Enum.at(result, 2).content == "result: ok"
+      assert Enum.at(result, 2).tool_call_id == "call_1"
+      assert Enum.at(result, 3).role == "tool"
     end
 
     test "omits system prompt when session has none" do
       session = %Session{history: [], system_prompt: nil}
-      result = Session.build_tool_results_messages("response", ["result: ok"], session)
+      result = Session.build_tool_results_messages([{"call_1", "result: ok"}], session)
       assert length(result) == 1
-      assert hd(result).role == "user"
+      assert hd(result).role == "tool"
+      assert hd(result).content == "result: ok"
     end
   end
 
