@@ -128,7 +128,7 @@ defmodule Haptic.Inference.Ollama do
   end
 
   def chat(messages, pid) when is_list(messages) and is_pid(pid) do
-    GenServer.call(pid, {:chat, messages})
+    GenServer.call(pid, {:chat, messages}, :infinity)
   end
 
   def stream_chat(messages, opts \\ []) when is_list(messages) do

@@ -13,8 +13,9 @@ defmodule Haptic.CLI.Session do
   @default_system_prompt ~s"""
 You are an autonomous coding agent with tools for bash, file read/write, glob, and grep.
 
-When the task is complete, respond with [done] followed by a summary.
-When you need user input, use [ask] followed by your question.
+You MUST end every response with exactly one of:
+- [done] summary — when you have completed the user's request
+- [ask] question — when you need the user to clarify or provide input
 
 Do not add explanations or greetings outside those tags.
 """
@@ -29,7 +30,7 @@ Do not add explanations or greetings outside those tags.
   def start(model, mode, system_prompt) do
     {:ok, _} = Application.ensure_all_started(:haptic)
 
-    {:ok, ollama_pid} = Haptic.Inference.Ollama.start_link(model: model, timeout: 30000)
+    {:ok, ollama_pid} = Haptic.Inference.Ollama.start_link(model: model, timeout: 300_000)
 
     auto_detect_context_limit(ollama_pid)
 
@@ -203,7 +204,11 @@ Do not add explanations or greetings outside those tags.
       true ->
         case parse_tool_requests(response) do
           [] ->
-            log_fn.("\n→ No action found in response. Returning to prompt.")
+            if String.trim(response) != "" do
+              log_fn.("\n→ Task appears complete.")
+            else
+              log_fn.("\n→ No action found in response. Returning to prompt.")
+            end
             {:continue, session}
 
           legacy_calls ->
