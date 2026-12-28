@@ -3,7 +3,7 @@ defmodule Haptic.Inference.Ollama do
   require Logger
 
   @default_url "http://localhost:11434"
-  @default_timeout 120_000
+  @default_timeout 300_000
   @health_endpoint "/api/tags"
   @show_endpoint "/api/show"
 
@@ -281,7 +281,7 @@ defmodule Haptic.Inference.Ollama do
 
   defp chat_options do
     %{
-      temperature: Application.get_env(:haptic, :temperature, 0.1),
+      temperature: Application.get_env(:haptic, :temperature, 0.5),
       top_p: Application.get_env(:haptic, :top_p, 0.9),
       top_k: Application.get_env(:haptic, :top_k, 20)
     }
@@ -326,7 +326,8 @@ defmodule Haptic.Inference.Ollama do
           endpoint = "#{state.url}/api/chat"
           body = Jason.encode!(%{model: state.model, messages: messages, tools: @tools, stream: true, options: chat_options()})
 
-          case :hackney.post(endpoint, [{"Content-Type", "application/json"}], body, [timeout: state.timeout_ms, recv_timeout: state.timeout_ms]) do
+          stream_timeout = max(state.timeout_ms, 300_000)
+            case :hackney.post(endpoint, [{"Content-Type", "application/json"}], body, [timeout: stream_timeout, recv_timeout: stream_timeout]) do
             {:ok, status_code, _headers, client} when status_code == 200 ->
               case :hackney.body(client) do
                 {:ok, response_body} -> process_ndjson_body(response_body, sid)
@@ -366,11 +367,17 @@ defmodule Haptic.Inference.Ollama do
           end
           Haptic.Inference.Streamer.push_tool_calls(stream_id, tool_calls)
 
-        {:ok, %{"message" => %{"content" => content}}} ->
+        {:ok, %{"message" => %{"content" => content}}} when is_binary(content) and content != "" ->
           Haptic.Inference.Streamer.push_token(stream_id, content)
+
+        {:ok, %{"message" => %{"thinking" => thinking}}} when is_binary(thinking) ->
+          Haptic.Inference.Streamer.push_token(stream_id, thinking)
 
         {:ok, %{"done" => true}} ->
           Haptic.Inference.Streamer.push_token(stream_id, "")
+
+        {:ok, _} ->
+          :ok
 
         {:error, _} ->
           :ok

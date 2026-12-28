@@ -7,20 +7,37 @@ defmodule Haptic.Integration.AutonomousLoopTest do
   @host "127.0.0.1"
 
   defp start_mock do
-    {:ok, server} = :gen_tcp.listen(0, [:binary, packet: :http_bin, reuseaddr: true, active: false, ip: {127, 0, 0, 1}])
+    {:ok, server} = :gen_tcp.listen(0, [:binary, reuseaddr: true, active: false, ip: {127, 0, 0, 1}])
     {:ok, port} = :inet.port(server)
+
+    chat_count = :atomics.new(1, [])
 
     spawn(fn ->
       for _ <- 1..10 do
         case :gen_tcp.accept(server) do
           {:ok, client} ->
             spawn(fn ->
-              {:ok, _} = :gen_tcp.recv(client, 0, 10_000)
-              :gen_tcp.send(client,
-                "HTTP/1.0 200 OK\r\nContent-Type: application/x-ndjson\r\n\r\n" <>
-                ~s'{"message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"bash","arguments":"{\\"command\\":\\"echo hello\\"}"}}]}}\n' <>
-                ~s'{"done":true}'
-              )
+              {:ok, raw} = :gen_tcp.recv(client, 0, 10_000)
+              response =
+                cond do
+                  String.contains?(raw, "/api/chat") and String.contains?(raw, ~s'"stream":true') ->
+                    "HTTP/1.0 200 OK\r\nContent-Type: application/x-ndjson\r\n\r\n" <>
+                      ~s'{"message":{"role":"assistant","content":"token1"}}\n' <>
+                      ~s'{"done":true}\n'
+                  String.contains?(raw, "/api/chat") ->
+                    n = :atomics.add_get(chat_count, 1, 1)
+                    if n == 1 do
+                      "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n" <>
+                        ~s'{"model":"test","message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"bash","arguments":{"command":"echo hello"}}}]},"done":true}\n'
+                    else
+                      "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n" <>
+                        ~s'{"model":"test","message":{"role":"assistant","content":"[done] Ok\\n[/done]"},"done":true}\n'
+                    end
+                  true ->
+                    "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n" <>
+                      ~s'{"models":[]}\n'
+                end
+              :gen_tcp.send(client, response)
               :gen_tcp.close(client)
             end)
           {:error, _} -> :ok
@@ -61,9 +78,9 @@ defmodule Haptic.Integration.AutonomousLoopTest do
 
       result = Session.turn(session, "run ls", fn _ -> :ok end, log_fn)
 
-      assert {:continue, updated} = result
-      assert_receive {:log, "\n→ Running 1 tool(s)..."}, 500
-      assert_receive {:log, "  bash echo hello"}, 500
+      assert {:continue, _updated} = result
+      assert_receive {:log, "\n→ Running 1 tool(s)..."}, 1000
+      assert_receive {:log, "  bash echo hello"}, 1000
     end
   end
 

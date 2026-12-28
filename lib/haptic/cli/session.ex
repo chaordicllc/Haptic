@@ -11,12 +11,12 @@ defmodule Haptic.CLI.Session do
   require Logger
 
   @default_system_prompt ~s"""
-You are an autonomous coding agent. You have tools available for bash, reading/writing files, and searching.
+You are an autonomous coding agent with tools for bash, file read/write, glob, and grep.
 
-Use [ask]...[/ask] when you need input from the user.
-Use [done]...[/done] when the task is complete.
+When the task is complete, respond with [done] followed by a summary.
+When you need user input, use [ask] followed by your question.
 
-Do not write anything else outside the tags. No explanations. No greetings.
+Do not add explanations or greetings outside those tags.
 """
 
   defstruct [:ollama_pid, :supervisor_pid, :model, :history, :system_prompt]
@@ -232,14 +232,14 @@ Do not write anything else outside the tags. No explanations. No greetings.
     end
   end
 
-  defp parse_native_tool_call(%{"id" => call_id, "function" => %{"name" => name, "arguments" => args_json}}) do
-    args = Jason.decode!(args_json)
+  defp parse_native_tool_call(%{"id" => call_id, "function" => %{"name" => name, "arguments" => args}}) do
+    args = if is_binary(args), do: Jason.decode!(args), else: args
     tool_tuple = tool_args_to_tuple(name, args)
     {call_id, tool_tuple}
   end
 
-  defp parse_native_tool_call(%{"function" => %{"name" => name, "arguments" => args_json}}) do
-    args = Jason.decode!(args_json)
+  defp parse_native_tool_call(%{"function" => %{"name" => name, "arguments" => args}}) do
+    args = if is_binary(args), do: Jason.decode!(args), else: args
     tool_tuple = tool_args_to_tuple(name, args)
     {"call_#{System.unique_integer([:positive])}", tool_tuple}
   end
@@ -259,15 +259,18 @@ Do not write anything else outside the tags. No explanations. No greetings.
     "result: (handled by session)"
   end
 
-  defp execute_tool(_session, {:error, reason}, _log_fn) do
-    "error: #{inspect(reason)}"
-  end
-
   defp execute_tool(session, tool_call, _log_fn) do
-    case Haptic.Agent.Supervisor.execute_tool(session.supervisor_pid, tool_call) do
-      {:ok, result} -> "result: #{result}"
-      {:error, reason} -> "error: #{inspect(reason)}"
-    end
+    result =
+      case tool_call do
+        {:error, reason} -> "error: #{inspect(reason)}"
+        _ ->
+          case Haptic.Agent.Supervisor.execute_tool(session.supervisor_pid, tool_call) do
+            {:ok, result} -> "result: #{result}"
+            {:error, reason} -> "error: #{inspect(reason)}"
+          end
+      end
+
+    result
   end
 
   defp process_tool_requests(session, response, output_fn, log_fn) do
@@ -304,17 +307,39 @@ Do not write anything else outside the tags. No explanations. No greetings.
   end
 
   defp stream_and_collect(messages, output_fn, session) do
+    if Haptic.Agent.Supervisor.get_mode(session.supervisor_pid) == :autonomous do
+      chat_and_collect(messages, output_fn, session)
+    else
+      stream_collect(messages, output_fn, session)
+    end
+  end
+
+  defp chat_and_collect(messages, output_fn, session) do
+    case Haptic.Inference.Ollama.chat(messages, session.ollama_pid) do
+      {:ok, %{"response" => text} = result} ->
+        output_fn.(text)
+        tool_calls = Map.get(result, "tool_calls", [])
+        {text, tool_calls}
+
+      {:error, reason} ->
+        error = "Error: #{inspect(reason)}"
+        output_fn.(error)
+        {error, []}
+    end
+  end
+
+  defp stream_collect(messages, output_fn, session) do
     stream_id = "session-#{System.unique_integer([:positive])}"
 
     {:ok, _sp} = Haptic.Inference.Ollama.stream_chat(messages, stream_id: stream_id)
     :ok = Haptic.Inference.Streamer.subscribe(stream_id, self())
-    {response, tool_calls} = collect_response(stream_id, output_fn, "", [], session)
+    {response, tool_calls} = do_stream_collect(stream_id, output_fn, "", [], session)
     Haptic.Inference.Streamer.stop(stream_id)
 
     {response, tool_calls}
   end
 
-  defp collect_response(stream_id, output_fn, text_acc, tools_acc, session) do
+  defp do_stream_collect(stream_id, output_fn, text_acc, tools_acc, session) do
     timeout =
       cond do
         session != nil and Haptic.Agent.Supervisor.get_mode(session.supervisor_pid) == :autonomous ->
@@ -327,13 +352,13 @@ Do not write anything else outside the tags. No explanations. No greetings.
       {:stream_end, ^stream_id} -> {text_acc, tools_acc}
       {:stream_token, ^stream_id, token} ->
         output_fn.(token)
-        collect_response(stream_id, output_fn, text_acc <> token, tools_acc, session)
+        do_stream_collect(stream_id, output_fn, text_acc <> token, tools_acc, session)
       %{tool_calls: tool_calls, stream_id: ^stream_id} ->
-        collect_response(stream_id, output_fn, text_acc, tools_acc ++ tool_calls, session)
+        do_stream_collect(stream_id, output_fn, text_acc, tools_acc ++ tool_calls, session)
       %{token: "", stream_id: ^stream_id} -> {text_acc, tools_acc}
       %{token: token, stream_id: ^stream_id} ->
         output_fn.(token)
-        collect_response(stream_id, output_fn, text_acc <> token, tools_acc, session)
+        do_stream_collect(stream_id, output_fn, text_acc <> token, tools_acc, session)
       %{stream_error: reason, stream_id: ^stream_id} ->
         output_fn.("\n[Stream error: #{reason}]")
         {text_acc, tools_acc}
