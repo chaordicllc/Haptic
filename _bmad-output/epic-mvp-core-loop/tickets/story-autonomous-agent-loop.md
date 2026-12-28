@@ -81,6 +81,7 @@ Verify: Start Haptic in autonomous mode. Give it "list all TODO comments in this
 
 - Assumption: The existing `[tool: read|write <path>]` convention in `Haptic.CLI.Session.parse_tool_requests/1` is extended to support all tool types. Actual tool implementations (bash, glob, grep) come in S2–S5.
 - Decision: Tool call protocol uses XML-style `[tool: <name>] ... [/tool]` tags, consistent with the existing codebase convention and compatible with Ollama models without requiring structured output support.
+  - **SUPERSEDED BY S12:** Ollama supports native tool calling via the `tools` parameter since July 2024. Custom XML tags require models to learn ad-hoc syntax no model was trained for. S12 replaces this with native function-calling JSON. See epic Correction entry and `story-native-ollama-tool-calling.md`.
 - Decision: The `[ask:user]` tag is the model's mechanism to request human input. The session pauses, displays the question, and waits for terminal input before resuming.
 - Decision: The `[done]` tag signals task completion. The session returns to the prompt for the next task.
 - Decision: The system prompt is user-configurable via config file and overridable via `--prompt` CLI flag. Config file path follows existing `Haptic.Config` conventions.

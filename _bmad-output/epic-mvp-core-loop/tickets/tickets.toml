@@ -126,7 +126,17 @@ risk = "low"
 id = 11
 type = "story"
 title = "Protocol simplification and harness enforcement"
-description = "Simplify the tool protocol from [tool: bash] to [bash] (no tool name when only one tool exists). Add harness-level enforcement: one action per generation, response validation, automatic format recovery with corrective re-prompt, standardized tool result format, Ollama stop sequences, and GBNF constrained decoding grammar. Conservative sampling defaults (temp 0.1, top_p 0.9, top_k 20). Based on system-prompt-suggestions.md analysis."
-verify = "Start autonomous mode. Model emits [bash] instead of [tool: bash]. Invalid responses trigger corrective re-prompt instead of failing silently. One action per generation is enforced by the harness."
+description = "**SUPERSEDED BY S12.** Original goal: simplify [tool: bash] to [bash], add harness enforcement. Rendered unnecessary by S12's adoption of native Ollama tool calling — Ollama's parser handles format enforcement natively."
+verify = "N/A — superseded."
 after = [1]
 risk = "medium"
+
+[[entry]]
+id = 12
+type = "story"
+title = "Native Ollama tool calling"
+description = "Replace the custom XML tag tool protocol ([bash]...[/bash]) with Ollama's native tool calling via the tools parameter. Models like Qwen3, Llama 3.1, and Mistral are fine-tuned for JSON function-calling — our custom tags required them to learn an ad-hoc syntax no model was trained for. Tool definitions are declared as JSON Schema in the API request body. The model returns tool_calls. Tool results are fed back as tool-role messages. [ask]/[done] tags remain as lightweight agent-to-user protocol. Supersedes S11 entirely."
+verify = "Start Haptic with a tool-capable model. The model emits structured tool_calls in the API response (not [bash] tags). Tool results are returned via tool role messages. Non-tool models fall back gracefully to plain text responses."
+after = [1, 2, 3, 4, 5]
+risk = "medium"
+refine = true

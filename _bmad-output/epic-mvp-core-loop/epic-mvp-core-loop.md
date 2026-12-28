@@ -56,6 +56,7 @@ The founder switches from opencode to Haptic for his own side projects. Haptic d
 | **S4** | File Write Tool | MVP-REQ-06 | INV-MVP-1 | OKR-MVP-1 |
 | **S5** | Glob & Grep Tools | MVP-REQ-07, MVP-REQ-08 | INV-MVP-1 | OKR-MVP-1 |
 | **S6** | Autonomous Tool Iteration | MVP-REQ-09 | INV-MVP-1 | OKR-MVP-1 |
+| **S12** | Native Ollama Tool Calling | MVP-REQ-12a–12f | INV-MVP-1 | OKR-MVP-1 |
 
 ## Done when
 
@@ -63,6 +64,8 @@ The founder switches from opencode to Haptic for his own side projects. Haptic d
 - [ ] Agent uses Bash, Read, Write, Glob, and Grep tools during autonomous execution (S2–S5)
 - [ ] Agent streams thinking and output in real time during autonomous execution (S1)
 - [ ] Agent chains tool calls autonomously — edit file, run command, check result, iterate (S6)
+- [ ] Agent uses Ollama native tool calling (tools parameter, tool_calls response, tool role) instead of custom XML tags (S12)
+- [ ] Non-tool-capable models fall back gracefully to plain text responses (S12)
 - [ ] Founder can dogfood Haptic on a real side-project task end-to-end (OKR-MVP-1 pass)
 
 ## Boundaries
@@ -115,10 +118,12 @@ The system prompt was redesigned based on expert analysis in `system-prompt-sugg
 - **Conservative sampling.** Temperature 0.1, Top P 0.9, Top K 20 for consistent output.
 - **Automatic format recovery.** Invalid responses trigger a short corrective re-prompt, not a crash or silent failure.
 
-See `system-prompt-suggestions.md` for the full analysis. These improvements are tracked in S11.
+See `system-prompt-suggestions.md` for the full analysis. These improvements were initially tracked in S11, but **S12 supersedes S11** by adopting Ollama native tool calling — Ollama's parser handles format enforcement natively, replacing the need for GBNF grammars, custom stop sequences, and format recovery logic.
 
 ## Corrections
 
 - **S8 corrects S1's endpoint choice:** S1 used Ollama `/api/generate` (flat prompt) for system prompt delivery. The system prompt was prepended as dead text — the model never saw it as a system instruction. S8 replaces all usage with `/api/chat` and proper role-based messages (`system`, `user`, `assistant`). The S1 acceptance criteria (`MVP-REQ-01a`) are now met.
 
 - **S9 corrects S1's context window:** S1's `trim_history/1` limited conversation history to 4096 characters — far too small for multi-turn autonomous work with system prompts and tool results. Increased default to 31999 chars (~8192 tokens). Configurable via `:context_limit`. Ollama model context length is also queryable via `get_model_info/0` using `/api/show`. See `lib/haptic/inference/ollama.ex` — `do_show_model/3`.
+
+- **S12 corrects S1's tool protocol (and supersedes S11):** S1 chose a custom XML tag protocol (`[tool: bash]...[/tool]` -> `[bash]...[/bash]`) based on the assumption that small Ollama models would not support structured tool output. Research and experiment showed the opposite: Ollama's `/api/chat` has supported native function-calling tools since July 2024 (`tools` field, `tool_calls` response, `tool` role). Models like Qwen3, Llama 3.1, and Mistral are fine-tuned for this JSON protocol — they produce correct `{"function": {"name": "bash", "arguments": {...}}}` output natively when tools are declared. The custom XML tags required models to learn an ad-hoc syntax from the system prompt alone, which no model was trained for. S12 replaces the XML tag protocol with Ollama's native `tools` parameter, making tool use reliable across all tool-capable models without special prompt engineering. S11's scope (protocol simplification, stop sequences, GBNF grammars, conservative sampling) is absorbed or rendered unnecessary: Ollama's native parser handles format enforcement, stop sequences are no longer needed, and temperature/sampling can default to model-recommended values. See `story-native-ollama-tool-calling.md`.
