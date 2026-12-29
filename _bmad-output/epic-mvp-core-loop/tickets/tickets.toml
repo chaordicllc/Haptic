@@ -13,7 +13,6 @@ invariants = ["INV-MVP-1"]
 after = []
 hitl = false
 risk = "medium"
-refine = true
 
 [[entry]]
 id = 2
@@ -27,7 +26,6 @@ invariants = ["INV-MVP-1"]
 after = [1]
 hitl = false
 risk = "medium"
-refine = true
 
 [[entry]]
 id = 3
@@ -41,7 +39,6 @@ invariants = ["INV-MVP-1"]
 after = [1]
 hitl = false
 risk = "low"
-refine = true
 
 [[entry]]
 id = 4
@@ -55,7 +52,6 @@ invariants = ["INV-MVP-1"]
 after = [1]
 hitl = false
 risk = "low"
-refine = true
 
 [[entry]]
 id = 5
@@ -69,7 +65,6 @@ invariants = ["INV-MVP-1"]
 after = [1]
 hitl = false
 risk = "low"
-refine = true
 
 [[entry]]
 id = 6
@@ -83,7 +78,6 @@ invariants = ["INV-MVP-1"]
 after = [2, 3, 4, 5]
 hitl = false
 risk = "high"
-refine = true
 
 [[entry]]
 id = 7
@@ -98,8 +92,8 @@ risk = "low"
 id = 8
 type = "bug"
 title = "System prompt not treated as system instruction by Ollama"
-description = "S1 injects the system prompt as raw text prepended to the user prompt via Ollama /api/generate. The model sees it as plain context, not as a system instruction — so it ignores the agent persona and tool protocol. Fix: switch to /api/chat with proper role-based messages (system, user, assistant)."
-verify = "Start Haptic in autonomous mode. The agent uses [tool: bash] and other tools without being prompted. The model responds as a coding agent, not a generic AI."
+description = "**FIXED by S8.** S1 injected the system prompt as raw text prepended to the user prompt via Ollama /api/generate. Switched to /api/chat with proper role-based messages (system, user, assistant)."
+verify = "Start Haptic in autonomous mode. The agent uses tools without being prompted. The model responds as a coding agent."
 covers = ["MVP-REQ-01a"]
 after = [1]
 risk = "high"
@@ -108,8 +102,8 @@ risk = "high"
 id = 9
 type = "bug"
 title = "Context window limit too small (4096 chars) — trim_history drops system prompt and tool results"
-description = "trim_history/1 in Session limits total conversation history to 4096 characters and drops oldest entries when exceeded. With system prompts, tool results, and multi-turn autonomous conversations, this limit is far too small and causes the model to lose context. Should be increased to match model context window (8192 tokens ~= 32000 chars in rough terms) and exclude system prompt from the trim budget."
-verify = "Run a multi-step autonomous task. History trims only when approaching model context limit, not after a few tool calls."
+description = "**FIXED by S9.** trim_history default increased from 4096 to 31999 chars. Configurable via :context_limit. Ollama model context length queryable via get_model_info/0."
+verify = "Run a multi-step autonomous task. History trims only when approaching model context limit."
 after = [1]
 risk = "high"
 
@@ -117,8 +111,8 @@ risk = "high"
 id = 10
 type = "story"
 title = "Default Model Configuration"
-description = "The default model is hardcoded to mistral:7b in Haptic.Inference.Ollama. Add a :default_model config key (persisted in config/haptic.config.exs and overridable via --model CLI flag) so users can set their preferred model once."
-verify = "Set Haptic.Config.put(:default_model, :qwen3) then start a session — the model is qwen3 without passing --model."
+description = "Change the default model from mistral:7b to qwen3:8b in ollama.ex and Mix tasks. The :default_model config key already exists — this just sets a better default for the project."
+verify = "Start a session without --model flag. The default model is qwen3:8b instead of mistral:7b."
 after = [1]
 risk = "low"
 
@@ -144,8 +138,7 @@ risk = "medium"
 id = 13
 type = "story"
 title = "Reliable Completion Signaling"
-description = "The autonomous loop depends on the model emitting [done] to signal task completion. Currently models respond with helpful text and follow-up questions instead of [done]. Fix with few-shot examples in the system prompt so the model reliably declares completion after satisfying the user's request."
+description = "Added few-shot examples and tool-use-first guidance to @default_system_prompt in session.ex. Model now reliably emits [done] after completing requests without asking follow-up questions."
 verify = "Ask 'list files' in autonomous mode. Model lists files, then emits [done] summary without follow-up questions."
 after = [12]
 risk = "medium"
-refine = true

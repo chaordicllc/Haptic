@@ -107,7 +107,7 @@ Tests use ExUnit with two tiers:
 | `bash_tool_test.exs` | Bash tool execution via supervisor returns stdout, stderr, and exit codes |
 | `system_prompt_test.exs` | System prompt correctly delivered as `system`-role message via `/api/chat` |
 
-Current coverage: **83.9%** (unit tests). Integration tests excluded from coverage calculation. The remaining gap is streaming integration paths and Mix tasks which require real IO.
+Current coverage: **83.9%** (unit tests). Integration tests excluded from coverage calculation. The remaining gap is the autonomous loop in session.ex and the inference.run do_run path which require live Ollama.
 
 ## Design Guidance (from system-prompt-suggestions.md)
 

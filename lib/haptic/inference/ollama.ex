@@ -84,7 +84,7 @@ defmodule Haptic.Inference.Ollama do
   def start_link(opts \\ []) do
     name = Keyword.get(opts, :name, __MODULE__)
     url = Keyword.get(opts, :url, @default_url)
-    default_model = Haptic.Config.get(:default_model, "mistral:7b")
+    default_model = Haptic.Config.get(:default_model, "qwen3:8b")
     model = Keyword.get(opts, :model, default_model)
     timeout_ms = Keyword.get(opts, :timeout, @default_timeout)
 

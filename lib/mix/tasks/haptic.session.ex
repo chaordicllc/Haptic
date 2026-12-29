@@ -23,7 +23,7 @@ defmodule Mix.Tasks.Haptic.Session do
   def run(args) do
     {opts, _, _} = OptionParser.parse(args, switches: @switches, aliases: @aliases)
 
-    model = Keyword.get(opts, :model, "mistral:7b")
+    model = Keyword.get(opts, :model, "qwen3:8b")
     mode_str = Keyword.get(opts, :mode, "delegate")
     prompt = Keyword.get(opts, :prompt) || Keyword.get(opts, :system_prompt)
     mode =

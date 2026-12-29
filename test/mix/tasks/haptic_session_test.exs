@@ -23,7 +23,7 @@ defmodule Mix.Tasks.Haptic.SessionTest do
 
       assert output =~ "Haptic session started"
       assert output =~ "delegate"
-      assert output =~ "mistral:7b"
+      assert output =~ "qwen3:8b"
     end
 
     test "accepts model and mode options" do

@@ -18,7 +18,7 @@ defmodule Mix.Tasks.Haptic.Inference.Run do
 
   ## Options
 
-    * `--model MODEL` - Ollama model to use (default: mistral:7b)
+    * `--model MODEL` - Ollama model to use (default: qwen3:8b)
     * `--stream-id ID` - Stream ID for the inference (default: auto-generated)
     * `--timeout MS` - Request timeout in ms (default: 5000)
 
@@ -28,7 +28,7 @@ defmodule Mix.Tasks.Haptic.Inference.Run do
 
   ## Examples with options
 
-      mix haptic.inference.run "Hello!" --model mistral:7b
+      mix haptic.inference.run "Hello!" --model qwen3:8b
       mix haptic.inference.run "Test" --stream-id my-stream --timeout 10000
 
   """
@@ -56,7 +56,7 @@ defmodule Mix.Tasks.Haptic.Inference.Run do
   end
 
   defp do_run(prompt, opts) do
-    model = Keyword.get(opts, :model, "mistral:7b")
+    model = Keyword.get(opts, :model, "qwen3:8b")
     stream_id = Keyword.get(opts, :stream_id, "inference-#{System.unique_integer([:positive])}")
     timeout_ms = Keyword.get(opts, :timeout, 5000)
 
