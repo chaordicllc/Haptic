@@ -170,14 +170,13 @@ Examples:
     cond do
       tool_calls != [] ->
         parsed = Enum.map(tool_calls, &parse_native_tool_call/1)
-        log_fn.("\n→ Running #{length(parsed)} tool(s)...")
 
         results_with_ids =
           Enum.zip(tool_calls, parsed)
           |> Enum.map(fn {_tc, {call_id, tool_tuple}} ->
-            log_fn.("  #{log_tool_call(tool_tuple)}")
+            log_fn.("\n─── Tool: #{log_tool_name(tool_tuple)} ───")
             result = execute_tool(session, tool_tuple, log_fn)
-            output_fn.("\n#{result}\n")
+            output_fn.("\n#{result}")
             {call_id, result}
           end)
 
@@ -217,12 +216,11 @@ Examples:
             {:continue, session}
 
           legacy_calls ->
-            log_fn.("\n→ Running #{length(legacy_calls)} legacy tool(s)...")
             results =
               Enum.map(legacy_calls, fn tool_call ->
-                log_fn.("  #{log_tool_call(tool_call)}")
+                log_fn.("\n─── Tool: #{log_tool_name(tool_call)} ───")
                 result = execute_tool(session, tool_call, log_fn)
-                output_fn.("\n#{result}\n")
+                output_fn.("\n#{result}")
                 result
               end)
 
@@ -327,8 +325,12 @@ Examples:
   defp chat_and_collect(messages, output_fn, session) do
     case Haptic.Inference.Ollama.chat(messages, session.ollama_pid) do
       {:ok, %{"response" => text} = result} ->
-        output_fn.(text)
         tool_calls = Map.get(result, "tool_calls", [])
+        clean = strip_tags(text)
+        if clean != "" do
+          header = if tool_calls != [], do: "\n─── Thinking ───", else: "\n─── Answer ───"
+          output_fn.("#{header}\n#{clean}")
+        end
         {text, tool_calls}
 
       {:error, reason} ->
@@ -435,6 +437,23 @@ Examples:
         end
     end
   end
+
+  defp strip_tags(text) do
+    text
+    |> String.replace(~r/\[ask:user\].*?\[\/ask\]/s, "")
+    |> String.replace(~r/\[(done|ask)\].*?\[\/\1\]/s, "")
+    |> String.replace(~r/\[(done|ask|ask:user)\].*/s, "")
+    |> String.trim()
+  end
+
+  defp log_tool_name({:read, _}), do: "read"
+  defp log_tool_name({:write, _, _}), do: "write"
+  defp log_tool_name({:bash, _}), do: "bash"
+  defp log_tool_name({:glob, _}), do: "glob"
+  defp log_tool_name({:grep, _}), do: "grep"
+  defp log_tool_name({:ask, _}), do: "ask"
+  defp log_tool_name({:done, _}), do: "done"
+  defp log_tool_name({:error, reason}), do: "error: #{inspect(reason)}"
 
   defp log_tool_call({:read, path}), do: "read #{path}"
   defp log_tool_call({:write, path, _}), do: "write #{path}"

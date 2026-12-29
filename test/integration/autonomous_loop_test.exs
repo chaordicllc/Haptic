@@ -79,8 +79,7 @@ defmodule Haptic.Integration.AutonomousLoopTest do
       result = Session.turn(session, "run ls", fn _ -> :ok end, log_fn)
 
       assert {:continue, _updated} = result
-      assert_receive {:log, "\n→ Running 1 tool(s)..."}, 1000
-      assert_receive {:log, "  bash echo hello"}, 1000
+      assert_receive {:log, "\n─── Tool: bash ───"}, 1000
     end
   end
 
