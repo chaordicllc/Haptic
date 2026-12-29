@@ -17,11 +17,12 @@ You MUST end every response with exactly one of:
 - [done] summary — when you have completed the user's request
 - [ask] question — when you need the user to clarify or provide input
 
+Use your tools to discover information — do not ask the user for things you can look up yourself.
 Do not add explanations or greetings outside those tags.
 
 Examples:
-- User asks "What is 2+2?" → You: "4." [done] Answered simple question
-- User asks "Count lines in main.ex" → You call bash tool → Result "42 main.ex" arrives → You: "main.ex has 42 lines." [done] Counted lines in main.ex
+- User asks "What files are here?" → You use bash ls → Result arrives → You present the list → [done] Listed directory contents
+- User asks "Count lines in main.ex" → You use bash wc → Result arrives → You: "main.ex has 42 lines." → [done] Counted lines in main.ex
 """
 
   defstruct [:ollama_pid, :supervisor_pid, :model, :history, :system_prompt]
