@@ -68,7 +68,6 @@ defmodule Haptic.CLI.SessionTest do
 
     test "unknown command logs and returns continue" do
       session = %Session{ollama_pid: self(), supervisor_pid: self(), model: "test", history: []}
-      messages = []
 
       log_fn = fn msg ->
         send(self(), {:log, msg})
@@ -87,6 +86,42 @@ defmodule Haptic.CLI.SessionTest do
 
       assert {:continue, ^session} = Session.turn(session, "/mode badmode", &IO.write/1, log_fn)
       assert_received {:log, "Invalid mode. Use: babysit, delegate, or autonomous"}
+    end
+
+    test "help command returns continue with help text" do
+      {:ok, sp} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate})
+      session = %Session{ollama_pid: self(), supervisor_pid: sp, model: "test", history: []}
+      output_fn = fn token -> send(self(), {:out, token}) end
+
+      assert {:continue, _} = Session.turn(session, "/help", output_fn)
+      assert_received {:out, output}
+      assert String.contains?(output, "Commands:")
+    end
+
+    test "state command returns continue with state info" do
+      {:ok, sp} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate})
+      session = %Session{ollama_pid: self(), supervisor_pid: sp, model: "test", history: []}
+      output_fn = fn token -> send(self(), {:out, token}) end
+
+      assert {:continue, _} = Session.turn(session, "/state", output_fn)
+      assert_received {:out, output}
+      assert String.contains?(output, "Mode: delegate")
+    end
+
+    test "clear command resets history" do
+      {:ok, sp} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate})
+      session = %Session{ollama_pid: self(), supervisor_pid: sp, model: "test", history: [%{role: :user, content: "old"}]}
+
+      assert {:continue, %{history: []}} = Session.turn(session, "/clear")
+    end
+
+    test "mode switch to autonomous logs confirmation" do
+      {:ok, sp} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate})
+      session = %Session{ollama_pid: self(), supervisor_pid: sp, model: "test", history: []}
+      log_fn = fn msg -> send(self(), {:log, msg}) end
+
+      assert {:continue, _} = Session.turn(session, "/mode autonomous", &IO.write/1, log_fn)
+      assert_received {:log, "→ Mode switched to autonomous"}
     end
   end
 
@@ -125,6 +160,12 @@ defmodule Haptic.CLI.SessionTest do
       assert "system" in roles
       assert "final" in Enum.map(result, & &1.content)
     end
+
+    test "includes tool_calls in assistant messages" do
+      history = [%{role: :assistant, content: "thinking", tool_calls: [%{"id" => "call_1"}]}]
+      result = Session.build_messages("go on", history, nil)
+      assert hd(result)["tool_calls"] == [%{"id" => "call_1"}]
+    end
   end
 
   describe "build_tool_results_messages/2" do
@@ -146,6 +187,18 @@ defmodule Haptic.CLI.SessionTest do
       assert length(result) == 1
       assert hd(result).role == "tool"
       assert hd(result).content == "result: ok"
+    end
+
+    test "includes tool_calls in history messages" do
+      history = [%{role: :assistant, content: "ok", tool_calls: [%{"id" => "call_1"}]}]
+      session = %Session{history: history, system_prompt: nil}
+      result = Session.build_tool_results_messages([{"call_2", "result: ok"}], session)
+      assert hd(result)["tool_calls"] == [%{"id" => "call_1"}]
+    end
+
+    test "omits tool_results when results_with_ids is empty" do
+      session = %Session{history: [], system_prompt: nil}
+      assert Session.build_tool_results_messages([], session) == []
     end
   end
 
@@ -185,9 +238,19 @@ defmodule Haptic.CLI.SessionTest do
       assert {:continue, _} = Session.turn(session, "/mode autonomous", &IO.write/1, log_fn)
       assert_received {:log, "→ Mode switched to autonomous"}
     end
+
+    test "state shows sandbox path when set" do
+      {:ok, sp} = Haptic.Agent.Supervisor.start_link(%{mode: :autonomous, sandbox_path: "/tmp/test-sandbox"})
+      session = with_supervisor(sp)
+      output_fn = fn token -> send(self(), {:out, token}) end
+
+      assert {:continue, _} = Session.turn(session, "/state", output_fn)
+      assert_received {:out, output}
+      assert String.contains?(output, "Sandbox: /tmp/test-sandbox")
+    end
   end
 
-  describe "parse_tool_requests/1 edge cases" do
+  describe "parse_tool_requests/1 old format" do
     test "handles write with no content after path" do
       assert Session.parse_tool_requests("[tool: write] /path/file.txt [/tool]") == [{:write, "/path/file.txt", ""}]
     end
@@ -247,6 +310,10 @@ defmodule Haptic.CLI.SessionTest do
       assert Session.parse_ask_request("[ask:user] What file should I edit? [/ask]") == "What file should I edit?"
     end
 
+    test "parses unclosed [ask] at end of response" do
+      assert Session.parse_ask_request("[ask] What now") == "What now"
+    end
+
     test "returns empty string when no ask request" do
       assert Session.parse_ask_request("just a normal response") == ""
     end
@@ -257,8 +324,22 @@ defmodule Haptic.CLI.SessionTest do
       assert Session.parse_done("[done] Task completed successfully [/done]") == "Task completed successfully"
     end
 
+    test "parses unclosed [done] at end of response" do
+      assert Session.parse_done("[done] Finished the work") == "Finished the work"
+    end
+
     test "returns empty string when no done tag" do
       assert Session.parse_done("still working on it") == ""
+    end
+  end
+
+  describe "parse_tool_requests/1 unclosed tags" do
+    test "handles unclosed [bash] without trailing tag" do
+      assert Session.parse_tool_requests("[bash]\nls -la\n") == [{:bash, "ls -la"}]
+    end
+
+    test "unclosed [bash] not used when closed matches exist" do
+      assert Session.parse_tool_requests("[bash] echo hi [/bash] and more") == [{:bash, "echo hi"}]
     end
   end
 
@@ -276,10 +357,10 @@ describe "parse_command/1 — S3 commands" do
     test "help text contains expected commands" do
       {:ok, sp} = Haptic.Agent.Supervisor.start_link(%{mode: :autonomous, sandbox_path: System.tmp_dir()})
       session = %Session{ollama_pid: self(), supervisor_pid: sp, model: "test", history: []}
-      output = []
 
       output_fn = fn token -> send(self(), {:output, token}) end
       assert {:continue, _} = Session.turn(session, "/help", output_fn, &IO.puts/1)
     end
   end
-end
+
+  end

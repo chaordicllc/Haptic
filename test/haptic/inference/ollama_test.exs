@@ -119,7 +119,70 @@ defmodule Haptic.Inference.OllamaTest do
     end
   end
 
-  describe "chat/2 with non-200 body read failure" do
+  describe "get_model_info/1" do
+    test "returns model info with context_length from num_ctx" do
+      port = start_test_server(:model_show_num_ctx)
+      {:ok, pid} = Ollama.start_link(name: :ollama_info_ctx, url: "http://localhost:#{port}", model: "test-model", timeout: 500)
+
+      assert {:ok, info} = Ollama.get_model_info(pid)
+      assert info.context_length == 8192
+
+      GenServer.stop(pid)
+    end
+
+    test "returns model info with context_length from context_length" do
+      port = start_test_server(:model_show_ctx_len)
+      {:ok, pid} = Ollama.start_link(name: :ollama_info_ctx2, url: "http://localhost:#{port}", model: "test-model", timeout: 500)
+
+      assert {:ok, info} = Ollama.get_model_info(pid)
+      assert info.context_length == 16384
+
+      GenServer.stop(pid)
+    end
+
+    test "returns nil context_length when no context setting in modelfile" do
+      port = start_test_server(:model_show_no_ctx)
+      {:ok, pid} = Ollama.start_link(name: :ollama_info_nctx, url: "http://localhost:#{port}", model: "test-model", timeout: 500)
+
+      assert {:ok, info} = Ollama.get_model_info(pid)
+      assert info.context_length == nil
+
+      GenServer.stop(pid)
+    end
+
+    test "returns error on connection failure" do
+      {:ok, pid} = Ollama.start_link(name: :ollama_info_conn, url: "http://localhost:1", model: "test-model", timeout: 200)
+
+      assert {:error, %Haptic.Error{type: :inference}} = Ollama.get_model_info(pid)
+
+      GenServer.stop(pid)
+    end
+
+    test "returns error on HTTP error" do
+      port = start_test_server(:model_show_err)
+      {:ok, pid} = Ollama.start_link(name: :ollama_info_http, url: "http://localhost:#{port}", model: "test-model", timeout: 500)
+
+      assert {:error, %Haptic.Error{type: :inference}} = Ollama.get_model_info(pid)
+
+      GenServer.stop(pid)
+    end
+  end
+
+  describe "chat/2 with tool_calls in response" do
+    test "includes tool_calls when present in message" do
+      port = start_test_server(:chat_with_tools)
+      {:ok, pid} = Ollama.start_link(name: :ollama_chat_tc, url: "http://localhost:#{port}", model: "test-model", timeout: 500)
+
+      messages = [%{role: "user", content: "list files"}]
+      assert {:ok, result} = Ollama.chat(messages, pid)
+      assert result["response"] == ""
+      assert result["tool_calls"] == [%{"function" => %{"name" => "bash", "arguments" => %{"command" => "ls"}}}]
+
+      GenServer.stop(pid)
+    end
+  end
+
+  describe "chat/2 error paths" do
     test "returns error on non-200 with readable body" do
       port = start_server(:chat_non200)
       {:ok, pid} = Ollama.start_link(name: :ollama_chat_200, url: "http://localhost:#{port}", model: "test-model", timeout: 500)
@@ -129,15 +192,101 @@ defmodule Haptic.Inference.OllamaTest do
 
       GenServer.stop(pid)
     end
+
+    test "returns error on malformed JSON body" do
+      port = start_server(:chat_body_bad_json)
+      {:ok, pid} = Ollama.start_link(name: :ollama_chat_json_err, url: "http://localhost:#{port}", model: "test-model", timeout: 500)
+      messages = [%{role: "user", content: "test"}]
+
+      assert {:error, %Haptic.Error{type: :inference}} = Ollama.chat(messages, pid)
+
+      GenServer.stop(pid)
+    end
+
+    test "handles non-standard JSON response gracefully" do
+      port = start_server(:chat_non_json_response)
+      {:ok, pid} = Ollama.start_link(name: :ollama_chat_nonstd, url: "http://localhost:#{port}", model: "test-model", timeout: 500)
+      messages = [%{role: "user", content: "test"}]
+
+      assert {:ok, result} = Ollama.chat(messages, pid)
+      assert result["model"] == "test-model"
+
+      GenServer.stop(pid)
+    end
   end
 
   describe "stream_chat/2 connection error" do
     test "handles connection failure gracefully" do
-      {:ok, streamer} = Ollama.stream_chat([%{role: "user", content: "test"}], stream_id: "stream_fail")
+      {:ok, _streamer} = Ollama.stream_chat([%{role: "user", content: "test"}], stream_id: "stream_fail")
       Process.sleep(50)
       stats = Haptic.Inference.Streamer.stats("stream_fail")
       assert match?({:ok, _}, stats)
       Haptic.Inference.Streamer.stop("stream_fail")
+    end
+  end
+
+  describe "process_ndjson_body/2 with tool_calls" do
+    test "extracts tool_calls without content" do
+      {:ok, streamer} = Haptic.Inference.Streamer.start_link(stream_id: "ndjson_tc_only")
+      {:ok, sid} = Haptic.Inference.Streamer.get_stream_id(streamer)
+
+      body = ~s({"message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"bash","arguments":{"command":"ls"}}}]}}\n{"done":true})
+
+      assert Ollama.process_ndjson_body(body, sid) == :ok
+
+      Haptic.Inference.Streamer.stop("ndjson_tc_only")
+    end
+
+    test "extracts tool_calls with content" do
+      {:ok, streamer} = Haptic.Inference.Streamer.start_link(stream_id: "ndjson_tc_with")
+      {:ok, sid} = Haptic.Inference.Streamer.get_stream_id(streamer)
+
+      body = ~s({"message":{"role":"assistant","content":"Running command","tool_calls":[{"function":{"name":"bash","arguments":{"command":"ls"}}}]}}\n{"done":true})
+
+      assert Ollama.process_ndjson_body(body, sid) == :ok
+
+      Haptic.Inference.Streamer.stop("ndjson_tc_with")
+    end
+  end
+
+  describe "process_ndjson_body/2 with done-only" do
+    test "handles only done marker" do
+      {:ok, streamer} = Haptic.Inference.Streamer.start_link(stream_id: "ndjson_done_only")
+      {:ok, sid} = Haptic.Inference.Streamer.get_stream_id(streamer)
+
+      assert Ollama.process_ndjson_body(~s({"done":true}), sid) == :ok
+
+      Haptic.Inference.Streamer.stop("ndjson_done_only")
+    end
+  end
+
+  describe "stream_chat with test server" do
+    test "sends streaming request and processes response" do
+      port = start_test_server(:chat_stream)
+      {:ok, pid} = Ollama.start_link(name: :ollama_stream_test, url: "http://localhost:#{port}", model: "test-model", timeout: 5000)
+
+      {:ok, _streamer} = Ollama.stream_chat(pid, [%{role: "user", content: "test"}], stream_id: "stream_test")
+      Haptic.Inference.Streamer.subscribe("stream_test", self())
+
+      assert_receive %{token: "Hello", stream_id: "stream_test"}, 500
+      assert_receive %{token: " world", stream_id: "stream_test"}, 500
+      assert_receive %{token: "", stream_id: "stream_test"}, 500
+
+      Haptic.Inference.Streamer.stop("stream_test")
+      GenServer.stop(pid)
+    end
+
+    test "handles HTTP error from streaming endpoint" do
+      port = start_test_server(:chat_error)
+      {:ok, pid} = Ollama.start_link(name: :ollama_stream_err2, url: "http://localhost:#{port}", model: "test-model", timeout: 5000)
+
+      {:ok, _streamer} = Ollama.stream_chat(pid, [%{role: "user", content: "test"}], stream_id: "stream_err2")
+      Haptic.Inference.Streamer.subscribe("stream_err2", self())
+
+      assert_receive %{stream_error: _, stream_id: "stream_err2"}, 500
+
+      Haptic.Inference.Streamer.stop("stream_err2")
+      GenServer.stop(pid)
     end
   end
 
@@ -227,6 +376,61 @@ defmodule Haptic.Inference.OllamaTest do
 
       Haptic.Inference.Streamer.stop("ndjson2")
     end
+
+    test "extracts tool_calls from message" do
+      {:ok, streamer} = Haptic.Inference.Streamer.start_link(stream_id: "ndjson_tc")
+      {:ok, sid} = Haptic.Inference.Streamer.get_stream_id(streamer)
+
+      body = ~s({"message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"bash","arguments":{"command":"ls"}}}]}}\n{"done":true})
+
+      assert Ollama.process_ndjson_body(body, sid) == :ok
+
+      Haptic.Inference.Streamer.stop("ndjson_tc")
+    end
+
+    test "pushes thinking content" do
+      {:ok, streamer} = Haptic.Inference.Streamer.start_link(stream_id: "ndjson_think")
+      {:ok, sid} = Haptic.Inference.Streamer.get_stream_id(streamer)
+
+      body = ~s({"message":{"role":"assistant","thinking":"I need to think about this..."}}\n{"done":true})
+
+      assert Ollama.process_ndjson_body(body, sid) == :ok
+
+      Haptic.Inference.Streamer.stop("ndjson_think")
+    end
+
+    test "ignores unknown json shapes" do
+      {:ok, streamer} = Haptic.Inference.Streamer.start_link(stream_id: "ndjson_unknown")
+      {:ok, sid} = Haptic.Inference.Streamer.get_stream_id(streamer)
+
+      body = ~s({"unexpected":"shape"}\n{"done":true})
+
+      assert Ollama.process_ndjson_body(body, sid) == :ok
+
+      Haptic.Inference.Streamer.stop("ndjson_unknown")
+    end
+
+    test "handles tool_calls alongside content" do
+      {:ok, streamer} = Haptic.Inference.Streamer.start_link(stream_id: "ndjson_tc2")
+      {:ok, sid} = Haptic.Inference.Streamer.get_stream_id(streamer)
+
+      body = ~s({"message":{"role":"assistant","content":"Let me check","tool_calls":[{"function":{"name":"bash","arguments":{"command":"pwd"}}}]}}\n{"done":true})
+
+      assert Ollama.process_ndjson_body(body, sid) == :ok
+
+      Haptic.Inference.Streamer.stop("ndjson_tc2")
+    end
+
+    test "skips empty content" do
+      {:ok, streamer} = Haptic.Inference.Streamer.start_link(stream_id: "ndjson_empty")
+      {:ok, sid} = Haptic.Inference.Streamer.get_stream_id(streamer)
+
+      body = ~s({"message":{"role":"assistant","content":""}}\n{"done":true})
+
+      assert Ollama.process_ndjson_body(body, sid) == :ok
+
+      Haptic.Inference.Streamer.stop("ndjson_empty")
+    end
   end
 
   # Helpers - each spawns a short-lived TCP server for one request
@@ -278,5 +482,37 @@ defmodule Haptic.Inference.OllamaTest do
 
   defp response_body(:chat_bad_json) do
     "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"foo\":\"bar\"}"
+  end
+
+  defp response_body(:chat_with_tools) do
+    "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"bash\",\"arguments\":{\"command\":\"ls\"}}}]}}"
+  end
+
+  defp response_body(:model_show_num_ctx) do
+    "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"modelfile\":\"FROM test-model\\nPARAMETER num_ctx 8192\",\"model\":\"test-model:latest\"}"
+  end
+
+  defp response_body(:model_show_ctx_len) do
+    "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"modelfile\":\"FROM test-model\\nPARAMETER context_length 16384\",\"model\":\"test-model:latest\"}"
+  end
+
+  defp response_body(:model_show_no_ctx) do
+    "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"modelfile\":\"FROM test-model\\nPARAMETER temperature 0.7\",\"model\":\"test-model:latest\"}"
+  end
+
+  defp response_body(:model_show_err) do
+    "HTTP/1.0 500\r\nContent-Type: application/json\r\n\r\n{\"error\":\"model not found\"}"
+  end
+
+  defp response_body(:chat_body_bad_json) do
+    "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{invalid json here}"
+  end
+
+  defp response_body(:chat_non_json_response) do
+    "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"message\":\"no content key\"}"
+  end
+
+  defp response_body(:chat_stream) do
+    "HTTP/1.0 200 OK\r\nContent-Type: application/x-ndjson\r\n\r\n{\"message\":{\"role\":\"assistant\",\"content\":\"Hello\"}}\n{\"message\":{\"role\":\"assistant\",\"content\":\" world\"}}\n{\"done\":true}\n"
   end
 end

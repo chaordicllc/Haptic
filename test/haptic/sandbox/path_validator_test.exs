@@ -59,5 +59,15 @@ defmodule Haptic.Sandbox.PathValidatorTest do
     test "rescue clause in valid_within_sandbox? on Path.expand failure" do
       assert PathValidator.valid_within_sandbox?(:not_a_string, "/sandbox/agent") == false
     end
+
+    test "handle backslash in path" do
+      assert PathValidator.valid_within_sandbox?("/sandbox/agent\\file.txt", "/sandbox/agent") == true
+      assert PathValidator.valid_within_sandbox?("/sandbox\\..\\outside", "/sandbox/agent") == false
+    end
+
+    test "handle triple-dot or other non-normalizing parts" do
+      assert PathValidator.valid_within_sandbox?("/sandbox/agent/.../file.txt", "/sandbox/agent") == true
+      assert PathValidator.valid_within_sandbox?("/sandbox/agent/file...txt", "/sandbox/agent") == true
+    end
   end
 end

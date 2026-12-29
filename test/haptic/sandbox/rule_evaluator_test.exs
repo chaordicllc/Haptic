@@ -130,6 +130,37 @@ defmodule Haptic.Sandbox.RuleEvaluatorTest do
     end
   end
 
+  describe "parse_file_count/1" do
+    test "returns 0 for line without file count" do
+      assert RuleEvaluator.parse_file_count("nothing changed") == 0
+      assert RuleEvaluator.parse_file_count("") == 0
+    end
+
+    test "parses file count from standard format" do
+      assert RuleEvaluator.parse_file_count(" 1 file changed, 3 insertions(+)") == 1
+      assert RuleEvaluator.parse_file_count(" 3 files changed, 10 insertions(+)") == 3
+    end
+  end
+
+  describe "parse_change_counts/1" do
+    test "returns zero for both when no insertions or deletions" do
+      assert RuleEvaluator.parse_change_counts(" 1 file changed") == {0, 0}
+      assert RuleEvaluator.parse_change_counts("") == {0, 0}
+    end
+
+    test "parses only insertions" do
+      assert RuleEvaluator.parse_change_counts(" 1 file changed, 5 insertions(+)") == {5, 0}
+    end
+
+    test "parses only deletions" do
+      assert RuleEvaluator.parse_change_counts(" 1 file changed, 3 deletions(-)") == {0, 3}
+    end
+
+    test "parses both insertions and deletions" do
+      assert RuleEvaluator.parse_change_counts(" 1 file changed, 5 insertions(+), 3 deletions(-)") == {5, 3}
+    end
+  end
+
   defp in_temp_repo(fun) do
     path = Path.join(System.tmp_dir(), "rule_eval_test_#{System.unique_integer([:positive])}")
     File.mkdir_p!(path)

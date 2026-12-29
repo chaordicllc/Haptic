@@ -363,6 +363,115 @@ defmodule Haptic.ConfigTest do
     end
   end
 
+  describe "put/2 for default_model" do
+    setup do
+      on_exit(fn -> Application.delete_env(:haptic, :default_model) end)
+    end
+
+    test "sets default_model to a string" do
+      assert :ok = Haptic.Config.put(:default_model, "qwen3:latest")
+      assert Application.get_env(:haptic, :default_model) == "qwen3:latest"
+    end
+
+    test "returns error for non-string value" do
+      result = Haptic.Config.put(:default_model, 123)
+      assert {:error, _} = result
+    end
+
+    test "returns error for atom value" do
+      result = Haptic.Config.put(:default_model, :some_atom)
+      assert {:error, _} = result
+    end
+  end
+
+  describe "put/2 for context_limit" do
+    setup do
+      on_exit(fn -> Application.delete_env(:haptic, :context_limit) end)
+    end
+
+    test "sets context_limit to a positive integer" do
+      assert :ok = Haptic.Config.put(:context_limit, 8192)
+      assert Application.get_env(:haptic, :context_limit) == 8192
+    end
+
+    test "returns error for zero value" do
+      result = Haptic.Config.put(:context_limit, 0)
+      assert {:error, _} = result
+    end
+
+    test "returns error for negative value" do
+      result = Haptic.Config.put(:context_limit, -1)
+      assert {:error, _} = result
+    end
+
+    test "returns error for non-integer value" do
+      result = Haptic.Config.put(:context_limit, "8192")
+      assert {:error, _} = result
+    end
+  end
+
+  describe "put/2 for system_prompt" do
+    setup do
+      config_path = Path.join(["config", "haptic.config.exs"])
+      original_content =
+        case File.read(config_path) do
+          {:ok, content} -> content
+          {:error, _} -> ""
+        end
+
+      on_exit(fn ->
+        if original_content != "" do
+          File.write!(config_path, original_content)
+        end
+        Application.delete_env(:haptic, :system_prompt)
+      end)
+
+      :ok
+    end
+
+    test "persists system_prompt and updates runtime env" do
+      assert :ok = Haptic.Config.put(:system_prompt, "You are a helpful assistant")
+
+      config_path = Path.join(["config", "haptic.config.exs"])
+      content = File.read!(config_path)
+      assert content =~ "config :haptic, :system_prompt"
+      assert content =~ "You are a helpful assistant"
+      assert Application.get_env(:haptic, :system_prompt) == "You are a helpful assistant"
+    end
+
+    test "returns error for non-string value" do
+      result = Haptic.Config.put(:system_prompt, 42)
+      assert {:error, _} = result
+    end
+
+    test "preserves existing entries when persisting system_prompt" do
+      Haptic.Config.put(:default_mode, :delegate)
+      Haptic.Config.put(:system_prompt, "Be concise")
+
+      config_path = Path.join(["config", "haptic.config.exs"])
+      content = File.read!(config_path)
+      assert content =~ "config :haptic, :system_prompt, \"Be concise\""
+      assert content =~ "config :haptic, :default_mode"
+    end
+
+    test "removes old system_prompt entry when overwriting" do
+      Haptic.Config.put(:system_prompt, "Old prompt")
+      Haptic.Config.put(:system_prompt, "New prompt")
+
+      config_path = Path.join(["config", "haptic.config.exs"])
+      content = File.read!(config_path)
+      assert content =~ "New prompt"
+      refute content =~ "Old prompt"
+    end
+  end
+
+  describe "put/2 for sandbox_rules with non-list value" do
+    test "returns error for non-list value" do
+      result = Haptic.Config.put(:sandbox_rules, "/path/to/rules")
+      assert {:error, "Configuration key not supported"} = result
+    end
+  end
+
   describe "format_other_entries/1 edge cases" do
     test "returns empty string for empty list" do
       assert Haptic.Config.format_other_entries([]) == ""
@@ -723,6 +832,12 @@ defmodule Haptic.ConfigTest do
 
     test "put/2 returns {:error, _} when persist_sandbox_rules cannot write" do
       result = Haptic.Config.put(:sandbox_rules, [max_commits_per_pr: 10])
+      assert {:error, msg} = result
+      assert msg =~ "Failed to persist config"
+    end
+
+    test "put/2 returns {:error, _} when persist_system_prompt cannot write" do
+      result = Haptic.Config.put(:system_prompt, "test prompt")
       assert {:error, msg} = result
       assert msg =~ "Failed to persist config"
     end
