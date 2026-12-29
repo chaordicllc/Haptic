@@ -135,6 +135,15 @@ after = [1, 2, 3, 4, 5]
 risk = "medium"
 
 [[entry]]
+id = 14
+type = "story"
+title = "Output UX Cleanup"
+description = "Clean up CLI output: strip [done]/[ask] protocol tags from user view, format tool execution cleanly, and add visual separation between model thinking and answers."
+verify = "Run autonomous session. No raw [done] or [ask] tags visible. Tool calls and results displayed cleanly. Model thinking visually distinct from final answers."
+after = [13]
+risk = "low"
+
+[[entry]]
 id = 13
 type = "story"
 title = "Reliable Completion Signaling"

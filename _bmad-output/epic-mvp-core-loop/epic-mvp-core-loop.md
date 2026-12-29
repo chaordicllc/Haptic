@@ -46,6 +46,9 @@ The founder switches from opencode to Haptic for his own side projects. Haptic d
 - **MVP-REQ-08 — Grep Search:** WHEN the agent requests a content search, the system shall return matching lines with file paths and line numbers.
 - **MVP-REQ-09 — Autonomous Iteration:** WHEN a tool call completes, the system shall feed the result back to the agent for the next autonomous turn without manual re-prompt.
 - **MVP-REQ-10 — Completion Signaling:** WHEN the agent has satisfied the user's request, it shall emit a completion signal (`[done]`) with a summary so the autonomous loop terminates without human intervention.
+- **MVP-REQ-14a — Strip protocol tags:** WHEN the agent emits `[done]` or `[ask]`, the CLI shall strip the tag syntax from user-visible output.
+- **MVP-REQ-14b — Clean tool display:** WHEN the agent uses a tool, the CLI shall show the tool call and result clearly separated from response text.
+- **MVP-REQ-14c — Thinking indicator:** WHEN the agent is streaming tokens before a tool call or answer, the CLI shall indicate the agent is processing.
 
 ## Story Coverage Matrix
 
@@ -59,6 +62,7 @@ The founder switches from opencode to Haptic for his own side projects. Haptic d
 | **S6** | Autonomous Tool Iteration | MVP-REQ-09 | INV-MVP-1 | OKR-MVP-1 |
 | **S12** | Native Ollama Tool Calling | MVP-REQ-12a–12f | INV-MVP-1 | OKR-MVP-1 |
 | **S13** | Reliable Completion Signaling | MVP-REQ-10 | INV-MVP-1 | OKR-MVP-1 |
+| **S14** | Output UX Cleanup | MVP-REQ-14a–14c | INV-MVP-1 | OKR-MVP-1 |
 
 ## Done when
 
@@ -69,6 +73,7 @@ The founder switches from opencode to Haptic for his own side projects. Haptic d
 - [x] Agent uses Ollama native tool calling (tools parameter, tool_calls response, tool role) instead of custom XML tags (S12)
 - [x] Non-tool-capable models fall back gracefully to plain text responses (S12)
 - [x] Agent reliably signals completion with [done] after satisfying a request, without asking follow-up questions or requiring manual intervention (S13)
+- [ ] CLI output is clean: no raw protocol tags visible, tool execution clearly separated from model responses, thinking visually distinct from answers (S14)
 - [ ] Founder can dogfood Haptic on a real side-project task end-to-end (OKR-MVP-1 pass)
 
 ## Boundaries
