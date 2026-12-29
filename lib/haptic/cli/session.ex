@@ -18,6 +18,10 @@ You MUST end every response with exactly one of:
 - [ask] question — when you need the user to clarify or provide input
 
 Do not add explanations or greetings outside those tags.
+
+Examples:
+- User asks "What is 2+2?" → You: "4." [done] Answered simple question
+- User asks "Count lines in main.ex" → You call bash tool → Result "42 main.ex" arrives → You: "main.ex has 42 lines." [done] Counted lines in main.ex
 """
 
   defstruct [:ollama_pid, :supervisor_pid, :model, :history, :system_prompt]

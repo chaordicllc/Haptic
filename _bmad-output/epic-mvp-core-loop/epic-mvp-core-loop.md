@@ -68,7 +68,7 @@ The founder switches from opencode to Haptic for his own side projects. Haptic d
 - [ ] Agent chains tool calls autonomously — edit file, run command, check result, iterate (S6)
 - [x] Agent uses Ollama native tool calling (tools parameter, tool_calls response, tool role) instead of custom XML tags (S12)
 - [x] Non-tool-capable models fall back gracefully to plain text responses (S12)
-- [ ] Agent reliably signals completion with [done] after satisfying a request, without asking follow-up questions or requiring manual intervention (S13)
+- [x] Agent reliably signals completion with [done] after satisfying a request, without asking follow-up questions or requiring manual intervention (S13)
 - [ ] Founder can dogfood Haptic on a real side-project task end-to-end (OKR-MVP-1 pass)
 
 ## Boundaries
