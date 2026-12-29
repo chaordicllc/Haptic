@@ -45,6 +45,7 @@ The founder switches from opencode to Haptic for his own side projects. Haptic d
 - **MVP-REQ-07 — Glob Search:** WHEN the agent requests a file pattern search, the system shall return all matching file paths.
 - **MVP-REQ-08 — Grep Search:** WHEN the agent requests a content search, the system shall return matching lines with file paths and line numbers.
 - **MVP-REQ-09 — Autonomous Iteration:** WHEN a tool call completes, the system shall feed the result back to the agent for the next autonomous turn without manual re-prompt.
+- **MVP-REQ-10 — Completion Signaling:** WHEN the agent has satisfied the user's request, it shall emit a completion signal (`[done]`) with a summary so the autonomous loop terminates without human intervention.
 
 ## Story Coverage Matrix
 
@@ -57,6 +58,7 @@ The founder switches from opencode to Haptic for his own side projects. Haptic d
 | **S5** | Glob & Grep Tools | MVP-REQ-07, MVP-REQ-08 | INV-MVP-1 | OKR-MVP-1 |
 | **S6** | Autonomous Tool Iteration | MVP-REQ-09 | INV-MVP-1 | OKR-MVP-1 |
 | **S12** | Native Ollama Tool Calling | MVP-REQ-12a–12f | INV-MVP-1 | OKR-MVP-1 |
+| **S13** | Reliable Completion Signaling | MVP-REQ-10 | INV-MVP-1 | OKR-MVP-1 |
 
 ## Done when
 
@@ -66,6 +68,7 @@ The founder switches from opencode to Haptic for his own side projects. Haptic d
 - [ ] Agent chains tool calls autonomously — edit file, run command, check result, iterate (S6)
 - [ ] Agent uses Ollama native tool calling (tools parameter, tool_calls response, tool role) instead of custom XML tags (S12)
 - [ ] Non-tool-capable models fall back gracefully to plain text responses (S12)
+- [ ] Agent reliably signals completion with [done] after satisfying a request, without asking follow-up questions or requiring manual intervention (S13)
 - [ ] Founder can dogfood Haptic on a real side-project task end-to-end (OKR-MVP-1 pass)
 
 ## Boundaries
