@@ -66,8 +66,8 @@ The founder switches from opencode to Haptic for his own side projects. Haptic d
 - [ ] Agent uses Bash, Read, Write, Glob, and Grep tools during autonomous execution (S2–S5)
 - [ ] Agent streams thinking and output in real time during autonomous execution (S1)
 - [ ] Agent chains tool calls autonomously — edit file, run command, check result, iterate (S6)
-- [ ] Agent uses Ollama native tool calling (tools parameter, tool_calls response, tool role) instead of custom XML tags (S12)
-- [ ] Non-tool-capable models fall back gracefully to plain text responses (S12)
+- [x] Agent uses Ollama native tool calling (tools parameter, tool_calls response, tool role) instead of custom XML tags (S12)
+- [x] Non-tool-capable models fall back gracefully to plain text responses (S12)
 - [ ] Agent reliably signals completion with [done] after satisfying a request, without asking follow-up questions or requiring manual intervention (S13)
 - [ ] Founder can dogfood Haptic on a real side-project task end-to-end (OKR-MVP-1 pass)
 
@@ -107,7 +107,7 @@ Tests use ExUnit with two tiers:
 | `bash_tool_test.exs` | Bash tool execution via supervisor returns stdout, stderr, and exit codes |
 | `system_prompt_test.exs` | System prompt correctly delivered as `system`-role message via `/api/chat` |
 
-Current coverage: **73.6%** (unit tests). Integration tests excluded from coverage calculation. The remaining gap is streaming integration paths and Mix tasks which require real IO.
+Current coverage: **83.9%** (unit tests). Integration tests excluded from coverage calculation. The remaining gap is streaming integration paths and Mix tasks which require real IO.
 
 ## Design Guidance (from system-prompt-suggestions.md)
 
