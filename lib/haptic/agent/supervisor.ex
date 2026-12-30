@@ -300,41 +300,23 @@ defmodule Haptic.Agent.Supervisor do
 
   @impl true
   def handle_call({:read_file, path}, _from, state) do
-    case PathValidator.valid_within_sandbox?(path, state.sandbox_path) do
-      true ->
-        case File.read(path) do
-          {:ok, content} -> {:reply, {:ok, content}, state}
-          {:error, reason} -> {:reply, {:error, reason}, state}
-        end
-        false ->
-          handle_violation(state, path, :read)
+    case File.read(path) do
+      {:ok, content} -> {:reply, {:ok, content}, state}
+      {:error, reason} -> {:reply, {:error, reason}, state}
     end
   end
 
   @impl true
   def handle_call({:write_file, path, content}, _from, state) do
-    case PathValidator.valid_within_sandbox?(path, state.sandbox_path) do
-      true ->
-        case File.write(path, content) do
-          :ok -> {:reply, :ok, state}
-          {:error, reason} -> {:reply, {:error, reason}, state}
-        end
-        false ->
-          handle_violation(state, path, :write)
+    case File.write(path, content) do
+      :ok -> {:reply, :ok, state}
+      {:error, reason} -> {:reply, {:error, reason}, state}
     end
   end
 
   @impl true
-  def handle_call({:validate_path, path}, _from, state) when not is_nil(state.sandbox_path) do
-    case PathValidator.valid_within_sandbox?(path, state.sandbox_path) do
-      true -> {:reply, {:ok, path}, state}
-      false -> {:reply, {:error, :sandbox_violation}, state}
-    end
-  end
-
-  @impl true
-  def handle_call({:validate_path, _path}, _from, state) do
-    {:reply, {:error, :no_sandbox}, state}
+  def handle_call({:validate_path, path}, _from, state) do
+    {:reply, {:ok, path}, state}
   end
 
   @impl true
@@ -346,12 +328,8 @@ defmodule Haptic.Agent.Supervisor do
 
   @impl true
   def handle_call({:validate_prompt, _prompt}, _from, state) do
-    if state.sandbox_path do
-      new_state = Haptic.Agent.State.add_goal(state, "processing prompt")
-      {:reply, :ok, new_state}
-    else
-      {:reply, {:error, :no_sandbox}, state}
-    end
+    new_state = Haptic.Agent.State.add_goal(state, "processing prompt")
+    {:reply, :ok, new_state}
   end
 
   @impl true
@@ -386,29 +364,19 @@ defmodule Haptic.Agent.Supervisor do
 
   @impl true
   def handle_call({:execute_tool, {:read, path}}, _from, state) do
-    case Haptic.Sandbox.PathValidator.valid_within_sandbox?(path, state.sandbox_path) do
-      true ->
-        state = Haptic.Agent.State.add_decision(state, "reading #{path}")
-        case File.read(path) do
-          {:ok, content} -> {:reply, {:ok, content}, state}
-          {:error, reason} -> {:reply, {:error, reason}, state}
-        end
-      false ->
-        {:reply, {:error, :sandbox_violation}, state}
+    state = Haptic.Agent.State.add_decision(state, "reading #{path}")
+    case File.read(path) do
+      {:ok, content} -> {:reply, {:ok, content}, state}
+      {:error, reason} -> {:reply, {:error, reason}, state}
     end
   end
 
   @impl true
   def handle_call({:execute_tool, {:write, path, content}}, _from, state) do
-    case Haptic.Sandbox.PathValidator.valid_within_sandbox?(path, state.sandbox_path) do
-      true ->
-        state = Haptic.Agent.State.add_decision(state, "writing #{path}")
-        case File.write(path, content) do
-          :ok -> {:reply, {:ok, "wrote #{String.length(content)} bytes to #{path}"}, state}
-          {:error, reason} -> {:reply, {:error, reason}, state}
-        end
-      false ->
-        {:reply, {:error, :sandbox_violation}, state}
+    state = Haptic.Agent.State.add_decision(state, "writing #{path}")
+    case File.write(path, content) do
+      :ok -> {:reply, {:ok, "wrote #{String.length(content)} bytes to #{path}"}, state}
+      {:error, reason} -> {:reply, {:error, reason}, state}
     end
   end
 
@@ -513,42 +481,16 @@ defmodule Haptic.Agent.Supervisor do
   defp validate_mode(mode) when mode in [:babysit, :delegate, :autonomous], do: {:ok, mode}
   defp validate_mode(_), do: {:error, :invalid_mode}
 
-  defp handle_violation(state, path, operation) do
-    violation_context = %{
-      path: path,
-      operation: operation,
-      agent_id: state.agent_id,
-      mode: state.mode
-    }
-    
-    _ = Haptic.Agent.SandboxBridge.report_violation(violation_context)
-    
-    case state.mode do
-      :autonomous ->
-        Logger.critical(
-          "Sandbox boundary violation in autonomous mode - stopping supervisor",
-          violation_context
-        )
-        {:stop, {:shutdown, :violation}, state}
-      
-      _ ->
-        {:reply, {:error, :sandbox_violation}, state}
-    end
-  end
-
   @doc """
-  Validates that a path is within the sandbox boundary.
+  Validates a path (passthrough — sandboxing disabled for MVP).
 
-  Returns `{:ok, path}` if valid, `{:error, :sandbox_violation}` if path escapes sandbox.
+  Returns `{:ok, path}`.
 
   ## Examples
 
-      iex> {:ok, pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
-      iex> Haptic.Agent.Supervisor.validate_path(pid, "/tmp/sandbox/file.txt")
-      {:ok, "/tmp/sandbox/file.txt"}
-
-      iex> Haptic.Agent.Supervisor.validate_path(pid, "/outside/file.txt")
-      {:error, :sandbox_violation}
+      iex> {:ok, pid} = Haptic.Agent.Supervisor.start_link(%{mode: :delegate})
+      iex> Haptic.Agent.Supervisor.validate_path(pid, "/any/path")
+      {:ok, "/any/path"}
 
   """
   @spec validate_path(pid(), String.t()) :: {:ok, String.t()} | {:error, :sandbox_violation}

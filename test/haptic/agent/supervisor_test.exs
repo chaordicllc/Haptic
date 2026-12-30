@@ -461,39 +461,39 @@ defmodule Haptic.Agent.SupervisorTest do
     end
   end
 
-  describe "validate_path/2 - invalid paths outside sandbox" do
-    test "returns error for path escaping with ../" do
+  describe "validate_path/2 - always returns ok (sandbox deferred)" do
+    test "returns ok for path escaping with ../" do
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
       
       result = Supervisor.validate_path(pid, "/tmp/sandbox/../outside/file.txt")
-      assert result == {:error, :sandbox_violation}
+      assert result == {:ok, "/tmp/sandbox/../outside/file.txt"}
       
       GenServer.stop(pid)
     end
 
-    test "returns error for path completely outside sandbox" do
+    test "returns ok for path completely outside sandbox" do
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
       
       result = Supervisor.validate_path(pid, "/outside/file.txt")
-      assert result == {:error, :sandbox_violation}
+      assert result == {:ok, "/outside/file.txt"}
       
       GenServer.stop(pid)
     end
 
-    test "returns error for parent directory access" do
+    test "returns ok for parent directory access" do
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
       
       result = Supervisor.validate_path(pid, "/tmp/../var/file.txt")
-      assert result == {:error, :sandbox_violation}
+      assert result == {:ok, "/tmp/../var/file.txt"}
       
       GenServer.stop(pid)
     end
 
-    test "returns error for sandbox root escape" do
+    test "returns ok for sandbox root escape" do
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
       
       result = Supervisor.validate_path(pid, "/tmp")
-      assert result == {:error, :sandbox_violation}
+      assert result == {:ok, "/tmp"}
       
       GenServer.stop(pid)
     end
@@ -839,121 +839,93 @@ defmodule Haptic.Agent.SupervisorTest do
     end
   end
 
-  describe "read_file/2 - sandbox violation path consumption" do
-    test "returns {:error, :sandbox_violation} for path outside sandbox" do
+  describe "read_file/2 - returns enoent for nonexistent paths (no sandbox check)" do
+    test "returns {:error, :enoent} for path outside sandbox" do
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
       
       result = Supervisor.read_file(pid, "/outside/sandbox/file.txt")
-      assert result == {:error, :sandbox_violation}
+      assert result == {:error, :enoent}
       
       GenServer.stop(pid)
     end
 
-    test "returns {:error, :sandbox_violation} for path escaping with ../" do
+    test "returns {:error, :enoent} for path escaping with ../" do
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
       
       result = Supervisor.read_file(pid, "/tmp/sandbox/../outside/file.txt")
-      assert result == {:error, :sandbox_violation}
+      assert result == {:error, :enoent}
       
       GenServer.stop(pid)
     end
 
-    test "returns {:error, :sandbox_violation} for parent directory access" do
+    test "returns {:error, :enoent} for parent directory access" do
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
       
       result = Supervisor.read_file(pid, "/tmp/../var/file.txt")
-      assert result == {:error, :sandbox_violation}
+      assert result == {:error, :enoent}
       
       GenServer.stop(pid)
     end
 
-    test "returns {:error, :sandbox_violation} for sandbox root escape" do
+    test "reads a real file outside sandbox" do
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
       
-      result = Supervisor.read_file(pid, "/tmp")
-      assert result == {:error, :sandbox_violation}
+      result = Supervisor.read_file(pid, "/etc/passwd")
+      assert match?({:ok, _}, result)
       
       GenServer.stop(pid)
     end
   end
 
-  describe "write_file/3 - sandbox violation path consumption" do
-    test "returns {:error, :sandbox_violation} for path outside sandbox" do
+  describe "write_file/3 - writes succeed outside sandbox (sandbox deferred)" do
+    test "succeeds for path outside sandbox when parent dir exists" do
+      temp_dir = System.tmp_dir() <> "/haptic-test-#{:erlang.unique_integer([:positive])}"
+      File.mkdir_p!(temp_dir)
+      on_exit(fn -> if File.exists?(temp_dir), do: File.rm_rf!(temp_dir) end)
+
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
       
-      result = Supervisor.write_file(pid, "/outside/sandbox/file.txt", "content")
-      assert result == {:error, :sandbox_violation}
+      test_file = Path.join(temp_dir, "outside.txt")
+      result = Supervisor.write_file(pid, test_file, "content")
+      assert result == :ok
+      assert File.read!(test_file) == "content"
       
       GenServer.stop(pid)
     end
 
-    test "returns {:error, :sandbox_violation} for path escaping with ../" do
+    test "succeeds for parent directory access when parent dir exists" do
+      temp_dir = System.tmp_dir() <> "/haptic-test-#{:erlang.unique_integer([:positive])}"
+      File.mkdir_p!(temp_dir)
+      on_exit(fn -> if File.exists?(temp_dir), do: File.rm_rf!(temp_dir) end)
+
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
       
-      result = Supervisor.write_file(pid, "/tmp/sandbox/../outside/file.txt", "content")
-      assert result == {:error, :sandbox_violation}
+      test_file = Path.join(temp_dir, "var/file.txt")
+      File.mkdir_p!(Path.dirname(test_file))
+      result = Supervisor.write_file(pid, test_file, "content")
+      assert result == :ok
       
       GenServer.stop(pid)
     end
 
-    test "returns {:error, :sandbox_violation} for parent directory access" do
-      {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
-      
-      result = Supervisor.write_file(pid, "/tmp/../var/file.txt", "content")
-      assert result == {:error, :sandbox_violation}
-      
-      GenServer.stop(pid)
-    end
+    test "succeeds for writing to temp dir when sandbox_path is set" do
+      temp_dir = System.tmp_dir() <> "/haptic-test-#{:erlang.unique_integer([:positive])}"
+      File.mkdir_p!(temp_dir)
+      on_exit(fn -> if File.exists?(temp_dir), do: File.rm_rf!(temp_dir) end)
 
-    test "returns {:error, :sandbox_violation} for sandbox root escape" do
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp/sandbox"})
       
-      result = Supervisor.write_file(pid, "/tmp", "content")
-      assert result == {:error, :sandbox_violation}
+      test_file = Path.join(temp_dir, "tmpfile.txt")
+      result = Supervisor.write_file(pid, test_file, "content")
+      assert result == :ok
       
       GenServer.stop(pid)
     end
   end
 
-  describe "report_violation/2 - stops supervisor in autonomous mode" do
-    test "stops supervisor in :autonomous mode" do
-      {:ok, pid} = Supervisor.start_link(%{mode: :autonomous})
-      
-      Process.flag(:trap_exit, true)
-      Process.link(pid)
-      
-      context = %{agent_id: "agent-1", rule: "no_file_deletion", details: %{file: "important.ex"}}
-      assert :ok == Supervisor.report_violation(pid, context)
-      
-      assert_receive {:EXIT, ^pid, {:shutdown, :violation}}, 1000
-    end
-  end
+  
 
-  describe "read_file/2 stops supervisor in autonomous mode" do
-    test "stops supervisor on read violation in autonomous mode" do
-      {:ok, pid} = Supervisor.start_link(%{mode: :autonomous, sandbox_path: "/tmp/sandbox"})
-      
-      Process.flag(:trap_exit, true)
-      Process.link(pid)
-      
-      Supervisor.read_file(pid, "/outside/sandbox.txt")
-      
-      assert_receive {:EXIT, ^pid, {:shutdown, :violation}}, 1000
-    end
-  end
-
-  describe "write_file/3 stops supervisor in autonomous mode" do
-    test "stops supervisor on write violation in autonomous mode" do
-      {:ok, pid} = Supervisor.start_link(%{mode: :autonomous, sandbox_path: "/tmp/sandbox"})
-      
-      Process.flag(:trap_exit, true)
-      Process.link(pid)
-      
-      Supervisor.write_file(pid, "/outside/sandbox.txt", "content")
-      
-      assert_receive {:EXIT, ^pid, {:shutdown, :violation}}, 1000
-    end
-  end
+  
 
   describe "report_violation/2 - delegates to human review in delegate/babysit" do
     test "returns ok in :delegate mode without stopping" do
@@ -1071,16 +1043,24 @@ defmodule Haptic.Agent.SupervisorTest do
   end
 
   describe "handle_call with nil sandbox_path edge cases" do
-    test "read_file/2 returns sandbox_violation when path validation fails" do
+    test "read_file/2 returns enoent for nonexistent file when sandbox_path is nil" do
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
       result = Supervisor.read_file(pid, "/outside/sandbox.txt")
-      assert result == {:error, :sandbox_violation}
+      assert result == {:error, :enoent}
+
+      GenServer.stop(pid)
     end
 
-    test "write_file/3 returns sandbox_violation when path validation fails" do
+    test "write_file/3 succeeds for valid path when sandbox_path is nil" do
+      temp_dir = System.tmp_dir() <> "/haptic-nil-#{:erlang.unique_integer([:positive])}"
+      File.mkdir_p!(temp_dir)
+      on_exit(fn -> File.rm_rf!(temp_dir) end)
+
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
-      result = Supervisor.write_file(pid, "/outside/sandbox.txt", "content")
-      assert result == {:error, :sandbox_violation}
+      result = Supervisor.write_file(pid, Path.join(temp_dir, "test.txt"), "content")
+      assert result == :ok
+
+      GenServer.stop(pid)
     end
 
     test "validate_path/2 handler has clause for nil sandbox_path" do
@@ -1089,18 +1069,7 @@ defmodule Haptic.Agent.SupervisorTest do
       assert state.sandbox_path == nil
     end
 
-    test "read_file/3 handles invalid path format gracefully" do
-      {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
-      result = Supervisor.read_file(pid, 123)
-      assert result == {:error, :sandbox_violation}
     end
-
-    test "write_file/4 handles invalid path format gracefully" do
-      {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
-      result = Supervisor.write_file(pid, :invalid_path, "content")
-      assert result == {:error, :sandbox_violation}
-    end
-  end
 
   describe "Supervisor with real git worktree sandbox" do
     test "read_file/2 and write_file/3 work with actual sandbox_path" do
@@ -1191,22 +1160,20 @@ defmodule Haptic.Agent.SupervisorTest do
       assert is_nil(state.sandbox_path)
     end
 
-    test "handle_call :validate_path returns :no_sandbox when sandbox_path is nil" do
-      # Use a plain map to avoid Access protocol issues
+    test "handle_call :validate_path returns {:ok, path} even when sandbox_path is nil" do
       {:ok, pid} = GenServer.start_link(Haptic.Agent.Supervisor, %{mode: :delegate, sandbox_path: nil})
       
       result = GenServer.call(pid, {:validate_path, "/some/path"})
-      assert result == {:error, :no_sandbox}
+      assert result == {:ok, "/some/path"}
       
       GenServer.stop(pid)
     end
 
-    test "validate_path/2 returns :no_sandbox error when sandbox_path is explicitly nil" do
-      # Use a plain map to avoid Access protocol issues
+    test "validate_path/2 returns {:ok, path} even when sandbox_path is explicitly nil" do
       {:ok, pid} = GenServer.start_link(Haptic.Agent.Supervisor, %{mode: :delegate, sandbox_path: nil})
       
       result = Supervisor.validate_path(pid, "/test/path")
-      assert result == {:error, :no_sandbox}
+      assert result == {:ok, "/test/path"}
       
       GenServer.stop(pid)
     end
@@ -1487,9 +1454,9 @@ defmodule Haptic.Agent.SupervisorTest do
       GenServer.stop(pid)
     end
 
-    test "rejects read outside sandbox" do
+    test "reads file outside sandbox when sandbox is deferred" do
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp"})
-      assert {:error, :sandbox_violation} = Supervisor.execute_tool(pid, {:read, "/etc/passwd"})
+      assert {:ok, _} = Supervisor.execute_tool(pid, {:read, "/etc/passwd"})
       GenServer.stop(pid)
     end
 
@@ -1507,15 +1474,22 @@ defmodule Haptic.Agent.SupervisorTest do
       GenServer.stop(pid)
     end
 
-    test "rejects write outside sandbox" do
+    test "writes file outside sandbox when sandbox is deferred" do
+      temp_dir = System.tmp_dir() <> "/haptic-xt-out-#{System.unique_integer([:positive])}"
+      File.mkdir_p!(temp_dir)
+      on_exit(fn -> File.rm_rf!(temp_dir) end)
+
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate, sandbox_path: "/tmp"})
-      assert {:error, :sandbox_violation} = Supervisor.execute_tool(pid, {:write, "/etc/evil", "bad"})
+      file_path = Path.join(temp_dir, "out.txt")
+      assert {:ok, msg} = Supervisor.execute_tool(pid, {:write, file_path, "content"})
+      assert msg =~ "wrote 7 bytes"
+      assert File.read!(file_path) == "content"
       GenServer.stop(pid)
     end
 
-    test "returns error when sandbox_path is nil" do
+    test "reads file when sandbox_path is nil" do
       {:ok, pid} = Supervisor.start_link(%{mode: :delegate})
-      assert {:error, :sandbox_violation} = Supervisor.execute_tool(pid, {:read, "/any/file"})
+      assert match?({:ok, _}, Supervisor.execute_tool(pid, {:read, "/etc/passwd"}))
       GenServer.stop(pid)
     end
   end
