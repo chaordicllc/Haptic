@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Hangman Game</title>
+    <style>
+        body { font-family: Arial, sans-serif; text-align: center; margin-top: 50px; }
+        #game { margin: 20px; }
+        #word {
+            font-size: 3em;
+            margin: 20px 0;
+        }
+        #canvas {
+            border: 2px solid #000;
+            margin: 20px auto;
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <div id="game">
+        <h1>Hangman</h1>
+        <div id="word"></div>
+        <canvas id="canvas" width="400" height="400"></canvas>
+        <div>
+            <input type="text" id="guess" maxlength="1" placeholder="Guess a letter" />
+            <button onclick="guessLetter()">Guess</button>
+        </div>
+        <div id="status"></div>
+    </div>
+
+    <script>
+        const words = ['javascript', 'hangman', 'programming', 'developer', 'computer'];
+        let wordToGuess = words[Math.floor(Math.random() * words.length)];
+        let guessedLetters = new Set();
+        let incorrectGuesses = 0;
+        const maxAttempts = 6;
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const wordDisplay = document.getElementById('word');
+        const statusDiv = document.getElementById('status');
+
+        function drawHangman() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            // Draw the gallows
+            ctx.beginPath();
+            ctx.moveTo(50, 350);
+            ctx.lineTo(350, 350);
+            ctx.lineTo(350, 50);
+            ctx.lineTo(50, 50);
+            ctx.closePath();
+            ctx.stroke();
+
+            // Draw the rope
+            ctx.beginPath();
+            ctx.moveTo(350, 50);
+            ctx.lineTo(350, 100);
+            ctx.closePath();
+            ctx.stroke();
+
+            // Draw the head
+            if (incorrectGuesses >= 1) {
+                ctx.beginPath();
+                ctx.arc(350, 120, 30, 0, Math.PI*2);
+                ctx.fill();
+            }
+
+            // Draw the body
+            if (incorrectGuesses >= 2) {
+                ctx.beginPath();
+                ctx.moveTo(350, 150);
+                ctx.lineTo(350, 250);
+                ctx.closePath();
+                ctx.stroke();
+            }
+
+            // Draw the arms
+            if (incorrectGuesses >= 3) {
+                ctx.beginPath();
+                ctx.moveTo(350, 180);
+                ctx.lineTo(300, 220);
+                ctx.lineTo(350, 250);
+                ctx.closePath();
+                ctx.stroke();
+            }
+
+            // Draw the legs
+            if (incorrectGuesses >= 4) {
+                ctx.beginPath();
+                ctx.moveTo(350, 250);
+                ctx.lineTo(300, 300);
+                ctx.lineTo(350, 350);
+                ctx.closePath();
+                ctx.stroke();
+            }
+
+            // Draw the hands
+            if (incorrectGuesses >= 5) {
+                ctx.beginPath();
+                ctx.moveTo(300, 220);
+                ctx.lineTo(250, 250);
+                ctx.lineTo(300, 280);
+                ctx.closePath();
+                ctx.stroke();
+            }
+
+            // Draw the feet
+            if (incorrectGuesses >= 6) {
+                ctx.beginPath();
+                ctx.moveTo(300, 300);
+                ctx.lineTo(250, 330);
+                ctx.lineTo(300, 360);
+                ctx.closePath();
+                ctx.stroke();
+            }
+        }
+
+        function updateDisplay() {
+            wordDisplay.textContent = wordToGuess
+                .split('')
+                .map(letter => guessedLetters.has(letter) ? letter : '_')
+                .join(' ');
+        }
+
+        function guessLetter() {
+            const input = document.getElementById('guess').value.toLowerCase();
+            if (input.length === 0 || guessedLetters.has(input)) {
+                alert('Please enter a valid letter!');
+                return;
+            }
+
+            guessedLetters.add(input);
+            document.getElementById('guess').value = '';
+
+            if (wordToGuess.split('').includes(input)) {
+                statusDiv.textContent = 'Correct!';
+            } else {
+                incorrectGuesses++;
+                statusDiv.textContent = 'Incorrect!';
+            }
+
+            updateDisplay();
+            drawHangman();
+
+            if (wordToGuess.split('').every(letter => guessedLetters.has(letter))) {
+                alert('Congratulations! You won!');
+                resetGame();
+            } else if (incorrectGuesses >= maxAttempts) {
+                alert('You lost! The word was: ' + wordToGuess);
+                resetGame();
+            }
+        }
+
+        function resetGame() {
+            wordToGuess = words[Math.floor(Math.random() * words.length)];
+            guessedLetters = new Set();
+            incorrectGuesses = 0;
+            updateDisplay();
+            drawHangman();
+            statusDiv.textContent = '';
+        }
+
+        // Initialize game
+        updateDisplay();
+        drawHangman();
+    </script>
+</body>
+</html>

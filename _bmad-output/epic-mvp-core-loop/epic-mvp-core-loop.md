@@ -66,15 +66,15 @@ The founder switches from opencode to Haptic for his own side projects. Haptic d
 
 ## Done when
 
-- [ ] Agent accepts a software task and executes turns autonomously without manual re-prompt per turn (S1)
-- [ ] Agent uses Bash, Read, Write, Glob, and Grep tools during autonomous execution (S2–S5)
-- [ ] Agent streams thinking and output in real time during autonomous execution (S1)
-- [ ] Agent chains tool calls autonomously — edit file, run command, check result, iterate (S6)
+- [x] Agent accepts a software task and executes turns autonomously without manual re-prompt per turn (S1)
+- [x] Agent uses Bash, Read, Write, Glob, and Grep tools during autonomous execution (S2–S5)
+- [x] Agent streams thinking and output in real time during autonomous execution (S1)
+- [x] Agent chains tool calls autonomously — edit file, run command, check result, iterate (S6)
 - [x] Agent uses Ollama native tool calling (tools parameter, tool_calls response, tool role) instead of custom XML tags (S12)
 - [x] Non-tool-capable models fall back gracefully to plain text responses (S12)
 - [x] Agent reliably signals completion with [done] after satisfying a request, without asking follow-up questions or requiring manual intervention (S13)
-- [ ] CLI output is clean: no raw protocol tags visible, tool execution clearly separated from model responses, thinking visually distinct from answers (S14)
-- [ ] Founder can dogfood Haptic on a real side-project task end-to-end (OKR-MVP-1 pass)
+- [x] CLI output is clean: no raw protocol tags visible, tool execution clearly separated from model responses, thinking visually distinct from answers (S14)
+- [x] Founder can dogfood Haptic on a real side-project task end-to-end (OKR-MVP-1 pass)
 
 ## Boundaries
 
@@ -112,7 +112,7 @@ Tests use ExUnit with two tiers:
 | `bash_tool_test.exs` | Bash tool execution via supervisor returns stdout, stderr, and exit codes |
 | `system_prompt_test.exs` | System prompt correctly delivered as `system`-role message via `/api/chat` |
 
-Current coverage: **83.9%** (unit tests). Integration tests excluded from coverage calculation. The remaining gap is the autonomous loop in session.ex and the inference.run do_run path which require live Ollama.
+Current coverage: **83.0%** (unit tests). Integration tests excluded from coverage calculation. Sandbox enforcement disabled per INV-MVP-1 — will be re-enabled post-MVP with proper implementation.
 
 ## Design Guidance (from system-prompt-suggestions.md)
 
